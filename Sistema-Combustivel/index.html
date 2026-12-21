@@ -1509,6 +1509,251 @@ tbody tr:hover td{background:var(--hover-surface)}
   .toast,.chart-tooltip{transform:none !important}
 }
 </style>
+<style>
+/* =========================================================================
+   Combustível+ · mapa-melhorias.css
+   Estilos do controle do mapa da aba Viagem e correção do arrasto no toque.
+
+   Carregar DEPOIS de css/leaflet.min.css. O escopo é o container do mapa
+   (#viagem-mapa / .mapa-melhorias) e o controle (.mapa-melhorias-*), então
+   nada fora do mapa muda. Sem dependências externas.
+   ========================================================================= */
+
+/* -------------------------------------------------------------------------
+   1. GESTO DE TOQUE
+   O CSS do Leaflet define touch-action:pan-x pan-y / none no container; com
+   um dedo o navegador "roubava" o arrasto. Especificidade de id garante que
+   esta regra vença e o Leaflet receba o gesto (arrastar e pinça).
+   ------------------------------------------------------------------------- */
+#viagem-mapa,
+#viagem-mapa.leaflet-container,
+.mapa-melhorias.leaflet-container {
+  -ms-touch-action: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Exceção: o texto do popup continua selecionável (copiar endereço etc.). */
+.leaflet-popup-content {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* -------------------------------------------------------------------------
+   2. PAINEL DO CONTROLE
+   Fundo semi-transparente a partir dos tokens do design system (que já
+   alternam claro/escuro), com fallback escuro quando os tokens não existem.
+   ------------------------------------------------------------------------- */
+.mapa-melhorias-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(236, 239, 234, 0.16));
+  background: rgba(27, 31, 38, 0.84);
+  background: color-mix(in srgb, var(--card, #1B1F26) 86%, transparent);
+  color: var(--ink, #ECEFEA);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  font-family: var(--font, inherit);
+}
+
+/* -------------------------------------------------------------------------
+   3. GRADE 3x3 DAS SETAS  (↑ ← ◎ → ↓)
+   Posições explícitas para não depender da ordem do HTML.
+   ------------------------------------------------------------------------- */
+.mm-grade {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  grid-template-rows: repeat(3, auto);
+  gap: 4px;
+}
+
+.mm-grade [data-acao="cima"] {
+  grid-area: 1 / 2;
+}
+
+.mm-grade [data-acao="esquerda"] {
+  grid-area: 2 / 1;
+}
+
+.mm-grade [data-acao="recentrar"] {
+  grid-area: 2 / 2;
+}
+
+.mm-grade [data-acao="direita"] {
+  grid-area: 2 / 3;
+}
+
+.mm-grade [data-acao="baixo"] {
+  grid-area: 3 / 2;
+}
+
+/* Ações extras: enquadrar a rota e seguir o trajeto. */
+.mm-extras {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* -------------------------------------------------------------------------
+   4. BOTÕES
+   O JS marca os botões só com data-acao, então o seletor cobre tanto .mm-btn
+   quanto qualquer button dentro do controle.
+   ------------------------------------------------------------------------- */
+.mm-btn,
+.mapa-melhorias-control button {
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--line, rgba(236, 239, 234, 0.16));
+  background: transparent;
+  background: color-mix(in srgb, var(--steel-2, #252A33) 55%, transparent);
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 90ms cubic-bezier(0.2, 0, 0, 1),
+              border-color 90ms cubic-bezier(0.2, 0, 0, 1),
+              color 90ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mm-btn:hover,
+.mapa-melhorias-control button:hover {
+  background: var(--hover-surface, rgba(236, 239, 234, 0.08));
+  border-color: var(--line-strong, rgba(236, 239, 234, 0.28));
+  color: var(--ink, #ECEFEA);
+}
+
+.mm-btn:focus-visible,
+.mapa-melhorias-control button:focus-visible {
+  outline: 2px solid var(--amber, #FF9E2C);
+  outline-offset: 2px;
+}
+
+/* Estado ativo (ex.: "seguir" ligado) em âmbar. */
+.mm-btn[aria-pressed="true"],
+.mapa-melhorias-control button[aria-pressed="true"] {
+  background: var(--amber, #FF9E2C);
+  border-color: var(--amber, #FF9E2C);
+  color: var(--pri, #0E1013);
+}
+
+/* Ícones: 18px, preenchidos pela cor do botão. */
+.mm-btn svg,
+.mapa-melhorias-control button svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  fill: currentColor;
+  stroke: none;
+  pointer-events: none;
+}
+
+/* Ícones de contorno (recentrar/enquadrar) usam traço, não preenchimento. */
+.mm-contorno,
+.mapa-melhorias-control button svg.mm-contorno {
+  fill: none;
+}
+
+.mm-contorno circle,
+.mm-contorno path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Alvos maiores em telas de toque. */
+@media (pointer: coarse) {
+  .mm-btn,
+  .mapa-melhorias-control button {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    min-height: 42px;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   5. CAMADAS DO MAPA
+   Setas de sentido: decoração, sem fundo e sem capturar cliques.
+   Rota: o traço é desenhado pelo Leaflet (SVG), então só ajustamos o acabamento.
+   ------------------------------------------------------------------------- */
+.mapa-melhorias-seta {
+  background: none;
+  border: 0;
+  pointer-events: none;
+}
+
+.mapa-melhorias-seta svg {
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55));
+}
+
+.mapa-melhorias-rota {
+  pointer-events: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* -------------------------------------------------------------------------
+   6. PREFERÊNCIAS DO USUÁRIO
+   ------------------------------------------------------------------------- */
+/* Movimento reduzido: sem transições nos botões. */
+@media (prefers-reduced-motion: reduce) {
+  .mm-btn,
+  .mapa-melhorias-control button {
+    transition: none;
+  }
+}
+
+/* Alto contraste forçado (Windows): usa cores do sistema. */
+@media (forced-colors: active) {
+  .mapa-melhorias-control {
+    background: Canvas;
+    color: ButtonText;
+    border: 1px solid ButtonText;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .mm-btn,
+  .mapa-melhorias-control button {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
+
+  .mm-btn[aria-pressed="true"],
+  .mapa-melhorias-control button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  /* Mantém a rota visível sobre os tiles em alto contraste. */
+  .mapa-melhorias-rota {
+    forced-color-adjust: none;
+  }
+}
+
+</style>
 </head>
 <body>
 <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
@@ -1934,6 +2179,1896 @@ tbody tr:hover td{background:var(--hover-surface)}
 //# sourceMappingURL=leaflet.js.map
 </script>
 <script>
+/* Catálogo estendido de veículos (carros, motos e diesel).
+   Valores APROXIMADOS de referência para consumo (cidade/estrada, km/L).
+   NÃO são medições oficiais: confira sempre o consumo real no manual do
+   proprietário ou no PBE do Inmetro (pbe.inmetro.gov.br).
+   Contrato: cada item tem {marca, modelo, ano, tipo, categoria, motor,
+   potenciaCv, cambio, combustivel, gc, ge, ec, ee}. Para motos, diesel e
+   veículos só gasolina, ec/ee são null.
+   Autossuficiente: depende apenas de window. */
+window.CATALOGO_ESTENDIDO = [
+  /* ---------- Chevrolet ---------- */
+  {marca:"Chevrolet", modelo:"Onix 1.0 turbo", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:13.9, ge:17.4, ec:9.7, ee:12.1},
+  {marca:"Chevrolet", modelo:"Onix 1.0 turbo", ano:2025, tipo:"carro", categoria:"Hatch", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:14.0, ge:17.5, ec:9.8, ee:12.2},
+  {marca:"Chevrolet", modelo:"Onix 1.0 turbo", ano:2022, tipo:"carro", categoria:"Hatch", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:13.6, ge:17.0, ec:9.5, ee:11.8},
+  {marca:"Chevrolet", modelo:"Onix 1.0", ano:2020, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:78, cambio:"Manual", combustivel:"flex", gc:12.9, ge:15.6, ec:9.0, ee:10.8},
+  {marca:"Chevrolet", modelo:"Onix Plus 1.0 turbo", ano:2024, tipo:"carro", categoria:"Sedã", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:14.3, ge:17.6, ec:10.0, ee:12.4},
+  {marca:"Chevrolet", modelo:"Onix Plus 1.0 turbo", ano:2021, tipo:"carro", categoria:"Sedã", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:14.0, ge:17.2, ec:9.8, ee:12.1},
+  {marca:"Chevrolet", modelo:"Tracker 1.2 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.2 turbo flex", potenciaCv:133, cambio:"Automático", combustivel:"flex", gc:11.8, ge:14.1, ec:8.2, ee:9.8},
+  {marca:"Chevrolet", modelo:"Tracker 1.2 turbo", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.2 turbo flex", potenciaCv:133, cambio:"Automático", combustivel:"flex", gc:11.6, ge:13.9, ec:8.1, ee:9.7},
+  {marca:"Chevrolet", modelo:"Montana 1.2 turbo", ano:2024, tipo:"carro", categoria:"Picape", motor:"1.2 turbo flex", potenciaCv:133, cambio:"Automático", combustivel:"flex", gc:11.8, ge:14.2, ec:8.2, ee:9.9},
+  {marca:"Chevrolet", modelo:"Spin 1.8", ano:2023, tipo:"carro", categoria:"Utilitário", motor:"1.8 flex", potenciaCv:111, cambio:"Automático", combustivel:"flex", gc:11.1, ge:13.7, ec:7.8, ee:9.5},
+  {marca:"Chevrolet", modelo:"Cruze 1.4 turbo", ano:2019, tipo:"carro", categoria:"Sedã", motor:"1.4 turbo flex", potenciaCv:153, cambio:"Automático", combustivel:"flex", gc:11.3, ge:13.6, ec:7.9, ee:9.5},
+  {marca:"Chevrolet", modelo:"Equinox 1.5 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.5 turbo gasolina", potenciaCv:172, cambio:"Automático", combustivel:"gasolina", gc:9.8, ge:12.0, ec:null, ee:null},
+  {marca:"Chevrolet", modelo:"Prisma 1.4", ano:2019, tipo:"carro", categoria:"Sedã", motor:"1.4 flex", potenciaCv:106, cambio:"Manual", combustivel:"flex", gc:12.2, ge:14.6, ec:8.5, ee:10.2},
+  {marca:"Chevrolet", modelo:"Camaro 6.2 V8", ano:2020, tipo:"carro", categoria:"Esportivo", motor:"6.2 V8 gasolina", potenciaCv:461, cambio:"Automático", combustivel:"gasolina", gc:6.5, ge:9.0, ec:null, ee:null},
+  {marca:"Chevrolet", modelo:"S10 2.8 diesel", ano:2024, tipo:"diesel", categoria:"Picape", motor:"2.8 turbodiesel", potenciaCv:200, cambio:"Automático", combustivel:"diesel", gc:10.2, ge:12.8, ec:null, ee:null},
+
+  /* ---------- Volkswagen ---------- */
+  {marca:"Volkswagen", modelo:"Polo Track 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:84, cambio:"Manual", combustivel:"flex", gc:13.5, ge:15.2, ec:9.5, ee:10.6},
+  {marca:"Volkswagen", modelo:"Polo 1.0 TSI", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:12.8, ge:15.5, ec:9.0, ee:10.9},
+  {marca:"Volkswagen", modelo:"Gol 1.0", ano:2022, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:71, cambio:"Manual", combustivel:"flex", gc:12.4, ge:14.0, ec:8.8, ee:9.7},
+  {marca:"Volkswagen", modelo:"T-Cross 200TSI", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:128, cambio:"Automático", combustivel:"flex", gc:11.5, ge:13.5, ec:8.0, ee:9.5},
+  {marca:"Volkswagen", modelo:"Nivus 200TSI", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:128, cambio:"Automático", combustivel:"flex", gc:12.0, ge:14.0, ec:8.4, ee:9.8},
+  {marca:"Volkswagen", modelo:"Saveiro 1.6", ano:2023, tipo:"carro", categoria:"Picape", motor:"1.6 flex", potenciaCv:104, cambio:"Manual", combustivel:"flex", gc:11.8, ge:13.5, ec:8.2, ee:9.4},
+  {marca:"Volkswagen", modelo:"Virtus 170TSI", ano:2024, tipo:"carro", categoria:"Sedã", motor:"1.0 turbo flex", potenciaCv:116, cambio:"Automático", combustivel:"flex", gc:12.0, ge:14.7, ec:8.4, ee:10.3},
+  {marca:"Volkswagen", modelo:"Taos 1.4 TSI", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.4 turbo flex", potenciaCv:150, cambio:"Automático", combustivel:"flex", gc:11.2, ge:13.8, ec:7.8, ee:9.6},
+  {marca:"Volkswagen", modelo:"Jetta 1.4 TSI", ano:2020, tipo:"carro", categoria:"Sedã", motor:"1.4 turbo flex", potenciaCv:150, cambio:"Automático", combustivel:"flex", gc:11.5, ge:14.0, ec:8.0, ee:9.8},
+  {marca:"Volkswagen", modelo:"Polo GTS 1.4 TSI", ano:2021, tipo:"carro", categoria:"Hatch", motor:"1.4 turbo flex", potenciaCv:150, cambio:"Automático", combustivel:"flex", gc:11.0, ge:13.2, ec:7.7, ee:9.2},
+  {marca:"Volkswagen", modelo:"Up 1.0", ano:2018, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:82, cambio:"Manual", combustivel:"flex", gc:13.2, ge:15.0, ec:9.2, ee:10.5},
+  {marca:"Volkswagen", modelo:"T-Cross 1.0 TSI", ano:2021, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:128, cambio:"Automático", combustivel:"flex", gc:11.4, ge:13.4, ec:8.0, ee:9.4},
+  {marca:"Volkswagen", modelo:"Amarok 2.0 diesel", ano:2019, tipo:"diesel", categoria:"Picape", motor:"2.0 turbodiesel", potenciaCv:180, cambio:"Automático", combustivel:"diesel", gc:9.8, ge:12.0, ec:null, ee:null},
+
+  /* ---------- Fiat ---------- */
+  {marca:"Fiat", modelo:"Mobi 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:71, cambio:"Manual", combustivel:"flex", gc:13.8, ge:15.7, ec:9.7, ee:11.0},
+  {marca:"Fiat", modelo:"Argo 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:75, cambio:"Manual", combustivel:"flex", gc:13.4, ge:15.3, ec:9.4, ee:10.6},
+  {marca:"Fiat", modelo:"Argo 1.3", ano:2023, tipo:"carro", categoria:"Hatch", motor:"1.3 flex", potenciaCv:107, cambio:"Automático", combustivel:"flex", gc:12.6, ge:14.8, ec:8.8, ee:10.3},
+  {marca:"Fiat", modelo:"Strada 1.3", ano:2024, tipo:"carro", categoria:"Picape", motor:"1.3 flex", potenciaCv:107, cambio:"Manual", combustivel:"flex", gc:11.6, ge:13.4, ec:8.1, ee:9.2},
+  {marca:"Fiat", modelo:"Toro 1.3 turbo", ano:2024, tipo:"carro", categoria:"Picape", motor:"1.3 turbo flex", potenciaCv:185, cambio:"Automático", combustivel:"flex", gc:10.5, ge:12.3, ec:7.3, ee:8.6},
+  {marca:"Fiat", modelo:"Uno 1.0", ano:2021, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:77, cambio:"Manual", combustivel:"flex", gc:13.7, ge:15.5, ec:9.6, ee:10.8},
+  {marca:"Fiat", modelo:"Pulse 1.3", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.3 flex", potenciaCv:107, cambio:"Automático", combustivel:"flex", gc:11.5, ge:13.8, ec:8.0, ee:9.6},
+  {marca:"Fiat", modelo:"Fastback 1.3 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.3 turbo flex", potenciaCv:185, cambio:"Automático", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+  {marca:"Fiat", modelo:"Cronos 1.3", ano:2023, tipo:"carro", categoria:"Sedã", motor:"1.3 flex", potenciaCv:107, cambio:"Automático", combustivel:"flex", gc:12.0, ge:14.2, ec:8.4, ee:9.9},
+  {marca:"Fiat", modelo:"Mobi 1.0", ano:2019, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:72, cambio:"Manual", combustivel:"flex", gc:13.0, ge:15.0, ec:9.1, ee:10.5},
+  {marca:"Fiat", modelo:"Punto 1.6", ano:2017, tipo:"carro", categoria:"Hatch", motor:"1.6 flex", potenciaCv:117, cambio:"Manual", combustivel:"flex", gc:11.0, ge:13.2, ec:7.7, ee:9.2},
+  {marca:"Fiat", modelo:"Palio 1.4", ano:2016, tipo:"carro", categoria:"Hatch", motor:"1.4 flex", potenciaCv:85, cambio:"Manual", combustivel:"flex", gc:11.8, ge:13.8, ec:8.2, ee:9.6},
+  {marca:"Fiat", modelo:"Toro 2.0 diesel", ano:2022, tipo:"diesel", categoria:"Picape", motor:"2.0 turbodiesel", potenciaCv:170, cambio:"Automático", combustivel:"diesel", gc:9.2, ge:11.5, ec:null, ee:null},
+  {marca:"Fiat", modelo:"Ducato 2.3 diesel", ano:2021, tipo:"diesel", categoria:"Utilitário", motor:"2.3 turbodiesel", potenciaCv:127, cambio:"Manual", combustivel:"diesel", gc:7.5, ge:9.0, ec:null, ee:null},
+
+  /* ---------- Hyundai ---------- */
+  {marca:"Hyundai", modelo:"HB20 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:80, cambio:"Manual", combustivel:"flex", gc:13.2, ge:15.5, ec:9.3, ee:10.8},
+  {marca:"Hyundai", modelo:"HB20S 1.0", ano:2024, tipo:"carro", categoria:"Sedã", motor:"1.0 flex", potenciaCv:80, cambio:"Automático", combustivel:"flex", gc:13.4, ge:15.8, ec:9.4, ee:11.0},
+  {marca:"Hyundai", modelo:"Creta 1.0 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:120, cambio:"Automático", combustivel:"flex", gc:11.2, ge:13.0, ec:7.8, ee:9.0},
+  {marca:"Hyundai", modelo:"Creta 1.0 turbo", ano:2026, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:120, cambio:"Automático", combustivel:"flex", gc:11.3, ge:13.1, ec:7.9, ee:9.1},
+  {marca:"Hyundai", modelo:"Creta 1.6", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:123, cambio:"Automático", combustivel:"flex", gc:11.0, ge:13.4, ec:7.7, ee:9.3},
+  {marca:"Hyundai", modelo:"HB20 1.6", ano:2019, tipo:"carro", categoria:"Hatch", motor:"1.6 flex", potenciaCv:123, cambio:"Automático", combustivel:"flex", gc:12.0, ge:14.5, ec:8.4, ee:10.1},
+  {marca:"Hyundai", modelo:"Tucson 1.6 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.6 turbo gasolina", potenciaCv:177, cambio:"Automático", combustivel:"gasolina", gc:10.5, ge:12.8, ec:null, ee:null},
+  {marca:"Hyundai", modelo:"HB20X 1.6", ano:2018, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:122, cambio:"Automático", combustivel:"flex", gc:11.5, ge:13.5, ec:8.0, ee:9.4},
+  {marca:"Hyundai", modelo:"ix35 2.0", ano:2016, tipo:"carro", categoria:"SUV", motor:"2.0 flex", potenciaCv:168, cambio:"Automático", combustivel:"flex", gc:9.8, ge:12.2, ec:6.9, ee:8.5},
+  {marca:"Hyundai", modelo:"Tucson 2.0", ano:2019, tipo:"carro", categoria:"SUV", motor:"2.0 flex", potenciaCv:167, cambio:"Automático", combustivel:"flex", gc:9.9, ge:12.0, ec:7.0, ee:8.4},
+  {marca:"Hyundai", modelo:"Creta 2.0", ano:2021, tipo:"carro", categoria:"SUV", motor:"2.0 flex", potenciaCv:167, cambio:"Automático", combustivel:"flex", gc:10.2, ge:12.4, ec:7.1, ee:8.6},
+
+  /* ---------- Toyota ---------- */
+  {marca:"Toyota", modelo:"Etios 1.5", ano:2021, tipo:"carro", categoria:"Hatch", motor:"1.5 flex", potenciaCv:107, cambio:"Manual", combustivel:"flex", gc:12.6, ge:14.5, ec:8.8, ee:10.1},
+  {marca:"Toyota", modelo:"Corolla 2.0", ano:2024, tipo:"carro", categoria:"Sedã", motor:"2.0 flex", potenciaCv:177, cambio:"Automático", combustivel:"flex", gc:11.8, ge:14.0, ec:8.2, ee:9.7},
+  {marca:"Toyota", modelo:"Corolla Cross 2.0", ano:2024, tipo:"carro", categoria:"SUV", motor:"2.0 flex", potenciaCv:177, cambio:"Automático", combustivel:"flex", gc:11.5, ge:13.7, ec:8.0, ee:9.6},
+  {marca:"Toyota", modelo:"Yaris 1.5", ano:2023, tipo:"carro", categoria:"Hatch", motor:"1.5 flex", potenciaCv:110, cambio:"Automático", combustivel:"flex", gc:12.5, ge:14.6, ec:8.7, ee:10.2},
+  {marca:"Toyota", modelo:"Yaris Sedan 1.5", ano:2022, tipo:"carro", categoria:"Sedã", motor:"1.5 flex", potenciaCv:110, cambio:"CVT", combustivel:"flex", gc:12.3, ge:14.5, ec:8.6, ee:10.1},
+  {marca:"Toyota", modelo:"Corolla 1.8", ano:2016, tipo:"carro", categoria:"Sedã", motor:"1.8 flex", potenciaCv:139, cambio:"CVT", combustivel:"flex", gc:11.3, ge:13.8, ec:7.9, ee:9.6},
+  {marca:"Toyota", modelo:"RAV4 2.0", ano:2021, tipo:"carro", categoria:"SUV", motor:"2.0 gasolina", potenciaCv:177, cambio:"CVT", combustivel:"gasolina", gc:10.8, ge:13.0, ec:null, ee:null},
+  {marca:"Toyota", modelo:"Corolla Altis 2.0", ano:2019, tipo:"carro", categoria:"Sedã", motor:"2.0 flex", potenciaCv:177, cambio:"CVT", combustivel:"flex", gc:11.2, ge:13.5, ec:7.8, ee:9.4},
+  {marca:"Toyota", modelo:"Prius 1.8 híbrido", ano:2019, tipo:"carro", categoria:"Hatch", motor:"1.8 híbrido gasolina", potenciaCv:122, cambio:"CVT", combustivel:"gasolina", gc:18.0, ge:18.5, ec:null, ee:null},
+  {marca:"Toyota", modelo:"Hilux 2.7 flex", ano:2021, tipo:"carro", categoria:"Picape", motor:"2.7 flex", potenciaCv:163, cambio:"Automático", combustivel:"flex", gc:8.0, ge:10.0, ec:5.6, ee:7.0},
+  {marca:"Toyota", modelo:"Hilux 2.8 diesel", ano:2024, tipo:"diesel", categoria:"Picape", motor:"2.8 turbodiesel", potenciaCv:204, cambio:"Automático", combustivel:"diesel", gc:9.0, ge:10.8, ec:null, ee:null},
+  {marca:"Toyota", modelo:"SW4 2.8 diesel", ano:2022, tipo:"diesel", categoria:"SUV", motor:"2.8 turbodiesel", potenciaCv:204, cambio:"Automático", combustivel:"diesel", gc:8.5, ge:10.2, ec:null, ee:null},
+
+  /* ---------- Honda (carros) ---------- */
+  {marca:"Honda", modelo:"City 1.5", ano:2024, tipo:"carro", categoria:"Sedã", motor:"1.5 flex", potenciaCv:126, cambio:"CVT", combustivel:"flex", gc:12.9, ge:15.6, ec:9.0, ee:10.8},
+  {marca:"Honda", modelo:"HR-V 1.5 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.5 turbo flex", potenciaCv:126, cambio:"CVT", combustivel:"flex", gc:11.2, ge:12.5, ec:7.8, ee:8.7},
+  {marca:"Honda", modelo:"WR-V 1.5", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.5 flex", potenciaCv:115, cambio:"CVT", combustivel:"flex", gc:11.7, ge:14.0, ec:8.2, ee:9.8},
+  {marca:"Honda", modelo:"Civic 2.0 flex", ano:2021, tipo:"carro", categoria:"Sedã", motor:"2.0 flex", potenciaCv:155, cambio:"CVT", combustivel:"flex", gc:11.0, ge:13.2, ec:7.7, ee:9.2},
+  {marca:"Honda", modelo:"Civic 1.5 turbo", ano:2019, tipo:"carro", categoria:"Sedã", motor:"1.5 turbo flex", potenciaCv:173, cambio:"CVT", combustivel:"flex", gc:11.5, ge:13.8, ec:8.0, ee:9.6},
+  {marca:"Honda", modelo:"Fit 1.5", ano:2020, tipo:"carro", categoria:"Hatch", motor:"1.5 flex", potenciaCv:116, cambio:"CVT", combustivel:"flex", gc:12.6, ge:15.2, ec:8.8, ee:10.6},
+  {marca:"Honda", modelo:"CR-V 2.0", ano:2021, tipo:"carro", categoria:"SUV", motor:"2.0 gasolina", potenciaCv:155, cambio:"CVT", combustivel:"gasolina", gc:10.2, ge:12.5, ec:null, ee:null},
+  {marca:"Honda", modelo:"City 1.5", ano:2018, tipo:"carro", categoria:"Sedã", motor:"1.5 flex", potenciaCv:116, cambio:"CVT", combustivel:"flex", gc:12.4, ge:14.8, ec:8.7, ee:10.3},
+  {marca:"Honda", modelo:"Accord 2.0", ano:2019, tipo:"carro", categoria:"Sedã", motor:"2.0 gasolina", potenciaCv:155, cambio:"CVT", combustivel:"gasolina", gc:9.5, ge:11.8, ec:null, ee:null},
+
+  /* ---------- Ford ---------- */
+  {marca:"Ford", modelo:"Ka 1.0", ano:2021, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:85, cambio:"Manual", combustivel:"flex", gc:12.6, ge:14.4, ec:8.8, ee:10.0},
+  {marca:"Ford", modelo:"EcoSport 1.5", ano:2021, tipo:"carro", categoria:"SUV", motor:"1.5 flex", potenciaCv:123, cambio:"Automático", combustivel:"flex", gc:11.0, ge:13.2, ec:7.7, ee:9.2},
+  {marca:"Ford", modelo:"Territory 1.5 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.5 turbo gasolina", potenciaCv:150, cambio:"CVT", combustivel:"gasolina", gc:10.5, ge:12.8, ec:null, ee:null},
+  {marca:"Ford", modelo:"Bronco Sport 2.0", ano:2022, tipo:"carro", categoria:"SUV", motor:"2.0 turbo gasolina", potenciaCv:250, cambio:"Automático", combustivel:"gasolina", gc:9.8, ge:11.5, ec:null, ee:null},
+  {marca:"Ford", modelo:"Ka Sedan 1.5", ano:2020, tipo:"carro", categoria:"Sedã", motor:"1.5 flex", potenciaCv:123, cambio:"Automático", combustivel:"flex", gc:11.4, ge:13.6, ec:8.0, ee:9.5},
+  {marca:"Ford", modelo:"Edge 2.0", ano:2018, tipo:"carro", categoria:"SUV", motor:"2.0 turbo gasolina", potenciaCv:250, cambio:"Automático", combustivel:"gasolina", gc:9.0, ge:11.0, ec:null, ee:null},
+  {marca:"Ford", modelo:"Ranger 3.2 diesel", ano:2024, tipo:"diesel", categoria:"Picape", motor:"3.2 turbodiesel", potenciaCv:200, cambio:"Automático", combustivel:"diesel", gc:8.8, ge:10.5, ec:null, ee:null},
+  {marca:"Ford", modelo:"Ranger 2.2 diesel", ano:2019, tipo:"diesel", categoria:"Picape", motor:"2.2 turbodiesel", potenciaCv:160, cambio:"Manual", combustivel:"diesel", gc:8.5, ge:10.0, ec:null, ee:null},
+  {marca:"Ford", modelo:"F-250 3.9 diesel", ano:2016, tipo:"diesel", categoria:"Picape", motor:"3.9 turbodiesel", potenciaCv:203, cambio:"Manual", combustivel:"diesel", gc:7.5, ge:9.2, ec:null, ee:null},
+
+  /* ---------- Renault ---------- */
+  {marca:"Renault", modelo:"Kwid 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:71, cambio:"Manual", combustivel:"flex", gc:14.9, ge:16.0, ec:10.4, ee:11.2},
+  {marca:"Renault", modelo:"Sandero 1.0", ano:2022, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:79, cambio:"Manual", combustivel:"flex", gc:11.6, ge:13.5, ec:8.1, ee:9.4},
+  {marca:"Renault", modelo:"Duster 1.6", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:120, cambio:"CVT", combustivel:"flex", gc:11.2, ge:13.8, ec:7.8, ee:9.6},
+  {marca:"Renault", modelo:"Captur 1.6", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:120, cambio:"CVT", combustivel:"flex", gc:11.0, ge:13.5, ec:7.7, ee:9.4},
+  {marca:"Renault", modelo:"Oroch 1.6", ano:2023, tipo:"carro", categoria:"Picape", motor:"1.6 flex", potenciaCv:120, cambio:"CVT", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+  {marca:"Renault", modelo:"Logan 1.0", ano:2021, tipo:"carro", categoria:"Sedã", motor:"1.0 flex", potenciaCv:79, cambio:"Manual", combustivel:"flex", gc:12.0, ge:13.8, ec:8.4, ee:9.6},
+  {marca:"Renault", modelo:"Duster 1.3 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.3 turbo flex", potenciaCv:170, cambio:"CVT", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+  {marca:"Renault", modelo:"Kwid 1.0", ano:2018, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:68, cambio:"Manual", combustivel:"flex", gc:14.2, ge:15.5, ec:9.9, ee:10.8},
+  {marca:"Renault", modelo:"Sandero Stepway 1.6", ano:2020, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:118, cambio:"CVT", combustivel:"flex", gc:10.9, ge:13.2, ec:7.6, ee:9.2},
+  {marca:"Renault", modelo:"Fluence 2.0", ano:2017, tipo:"carro", categoria:"Sedã", motor:"2.0 flex", potenciaCv:143, cambio:"CVT", combustivel:"flex", gc:10.5, ge:12.8, ec:7.3, ee:8.9},
+
+  /* ---------- Nissan ---------- */
+  {marca:"Nissan", modelo:"March 1.6", ano:2021, tipo:"carro", categoria:"Hatch", motor:"1.6 flex", potenciaCv:111, cambio:"Manual", combustivel:"flex", gc:12.3, ge:14.0, ec:8.6, ee:9.8},
+  {marca:"Nissan", modelo:"Kicks 1.6", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:114, cambio:"CVT", combustivel:"flex", gc:12.0, ge:14.2, ec:8.4, ee:9.9},
+  {marca:"Nissan", modelo:"Versa 1.6", ano:2024, tipo:"carro", categoria:"Sedã", motor:"1.6 flex", potenciaCv:114, cambio:"CVT", combustivel:"flex", gc:12.8, ge:15.0, ec:8.9, ee:10.5},
+  {marca:"Nissan", modelo:"Kicks 1.3 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.3 turbo flex", potenciaCv:187, cambio:"CVT", combustivel:"flex", gc:11.0, ge:13.2, ec:7.7, ee:9.2},
+  {marca:"Nissan", modelo:"Sentra 2.0", ano:2019, tipo:"carro", categoria:"Sedã", motor:"2.0 flex", potenciaCv:140, cambio:"CVT", combustivel:"flex", gc:11.0, ge:13.5, ec:7.7, ee:9.4},
+  {marca:"Nissan", modelo:"Versa 1.6", ano:2017, tipo:"carro", categoria:"Sedã", motor:"1.6 flex", potenciaCv:111, cambio:"CVT", combustivel:"flex", gc:11.8, ge:14.0, ec:8.2, ee:9.8},
+  {marca:"Nissan", modelo:"March 1.0", ano:2018, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:76, cambio:"Manual", combustivel:"flex", gc:12.6, ge:14.2, ec:8.8, ee:9.9},
+  {marca:"Nissan", modelo:"Frontier 2.5 diesel", ano:2024, tipo:"diesel", categoria:"Picape", motor:"2.5 turbodiesel", potenciaCv:190, cambio:"Automático", combustivel:"diesel", gc:8.5, ge:10.2, ec:null, ee:null},
+
+  /* ---------- Jeep ---------- */
+  {marca:"Jeep", modelo:"Renegade 1.3 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.3 turbo flex", potenciaCv:185, cambio:"Automático", combustivel:"flex", gc:10.8, ge:12.0, ec:7.5, ee:8.4},
+  {marca:"Jeep", modelo:"Compass 1.3 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.3 turbo flex", potenciaCv:185, cambio:"Automático", combustivel:"flex", gc:10.5, ge:12.8, ec:7.3, ee:8.9},
+  {marca:"Jeep", modelo:"Renegade 1.8", ano:2019, tipo:"carro", categoria:"SUV", motor:"1.8 flex", potenciaCv:139, cambio:"Automático", combustivel:"flex", gc:10.0, ge:12.0, ec:7.0, ee:8.4},
+  {marca:"Jeep", modelo:"Commander 1.3 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.3 turbo flex", potenciaCv:185, cambio:"Automático", combustivel:"flex", gc:9.8, ge:12.0, ec:6.9, ee:8.4},
+  {marca:"Jeep", modelo:"Cherokee 3.2", ano:2018, tipo:"carro", categoria:"SUV", motor:"3.2 V6 gasolina", potenciaCv:272, cambio:"Automático", combustivel:"gasolina", gc:8.5, ge:10.5, ec:null, ee:null},
+  {marca:"Jeep", modelo:"Compass 2.0 diesel", ano:2022, tipo:"diesel", categoria:"SUV", motor:"2.0 turbodiesel", potenciaCv:170, cambio:"Automático", combustivel:"diesel", gc:9.0, ge:11.2, ec:null, ee:null},
+
+  /* ---------- Peugeot ---------- */
+  {marca:"Peugeot", modelo:"208 1.6", ano:2023, tipo:"carro", categoria:"Hatch", motor:"1.6 flex", potenciaCv:118, cambio:"Automático", combustivel:"flex", gc:11.8, ge:14.3, ec:8.2, ee:10.0},
+  {marca:"Peugeot", modelo:"2008 1.6", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:118, cambio:"Automático", combustivel:"flex", gc:11.0, ge:13.3, ec:7.7, ee:9.3},
+  {marca:"Peugeot", modelo:"208 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:75, cambio:"Manual", combustivel:"flex", gc:13.0, ge:15.0, ec:9.1, ee:10.5},
+  {marca:"Peugeot", modelo:"3008 1.6 turbo", ano:2021, tipo:"carro", categoria:"SUV", motor:"1.6 turbo gasolina", potenciaCv:165, cambio:"Automático", combustivel:"gasolina", gc:10.5, ge:12.8, ec:null, ee:null},
+  {marca:"Peugeot", modelo:"2008 1.0 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:130, cambio:"CVT", combustivel:"flex", gc:11.5, ge:13.5, ec:8.0, ee:9.5},
+  {marca:"Peugeot", modelo:"308 2.0", ano:2018, tipo:"carro", categoria:"Hatch", motor:"2.0 flex", potenciaCv:157, cambio:"Automático", combustivel:"flex", gc:10.2, ge:12.6, ec:7.1, ee:8.8},
+
+  /* ---------- Citroën ---------- */
+  {marca:"Citroën", modelo:"C3 1.0", ano:2024, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:75, cambio:"Manual", combustivel:"flex", gc:13.2, ge:15.0, ec:9.2, ee:10.5},
+  {marca:"Citroën", modelo:"C4 Cactus 1.6", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:118, cambio:"Automático", combustivel:"flex", gc:11.4, ge:13.8, ec:8.0, ee:9.6},
+  {marca:"Citroën", modelo:"C3 Aircross 1.0 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.0 turbo flex", potenciaCv:125, cambio:"CVT", combustivel:"flex", gc:11.2, ge:13.2, ec:7.8, ee:9.2},
+  {marca:"Citroën", modelo:"C3 1.6", ano:2019, tipo:"carro", categoria:"Hatch", motor:"1.6 flex", potenciaCv:118, cambio:"Automático", combustivel:"flex", gc:11.5, ge:13.5, ec:8.0, ee:9.4},
+  {marca:"Citroën", modelo:"C3 Picasso 1.6", ano:2016, tipo:"carro", categoria:"Utilitário", motor:"1.6 flex", potenciaCv:115, cambio:"Manual", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+
+  /* ---------- Mitsubishi ---------- */
+  {marca:"Mitsubishi", modelo:"ASX 2.0", ano:2019, tipo:"carro", categoria:"SUV", motor:"2.0 flex", potenciaCv:160, cambio:"CVT", combustivel:"flex", gc:10.2, ge:12.5, ec:7.1, ee:8.7},
+  {marca:"Mitsubishi", modelo:"Outlander 2.0", ano:2021, tipo:"carro", categoria:"SUV", motor:"2.0 flex", potenciaCv:160, cambio:"CVT", combustivel:"flex", gc:9.8, ge:12.0, ec:6.9, ee:8.4},
+  {marca:"Mitsubishi", modelo:"Eclipse Cross 1.5 turbo", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.5 turbo gasolina", potenciaCv:165, cambio:"CVT", combustivel:"gasolina", gc:10.2, ge:12.5, ec:null, ee:null},
+  {marca:"Mitsubishi", modelo:"L200 Triton 2.4 diesel", ano:2024, tipo:"diesel", categoria:"Picape", motor:"2.4 turbodiesel", potenciaCv:190, cambio:"Automático", combustivel:"diesel", gc:8.2, ge:10.0, ec:null, ee:null},
+  {marca:"Mitsubishi", modelo:"Pajero Sport 2.4 diesel", ano:2020, tipo:"diesel", categoria:"SUV", motor:"2.4 turbodiesel", potenciaCv:190, cambio:"Automático", combustivel:"diesel", gc:8.0, ge:9.8, ec:null, ee:null},
+
+  /* ---------- Suzuki (carros) ---------- */
+  {marca:"Suzuki", modelo:"Jimny 1.5", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.5 gasolina", potenciaCv:108, cambio:"Automático", combustivel:"gasolina", gc:10.8, ge:12.5, ec:null, ee:null},
+  {marca:"Suzuki", modelo:"S-Cross 1.4 turbo", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.4 turbo flex", potenciaCv:129, cambio:"Automático", combustivel:"flex", gc:11.2, ge:13.5, ec:7.8, ee:9.4},
+  {marca:"Suzuki", modelo:"Vitara 1.4 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.4 turbo flex", potenciaCv:129, cambio:"Automático", combustivel:"flex", gc:11.5, ge:13.8, ec:8.0, ee:9.6},
+  {marca:"Suzuki", modelo:"Swift 1.2", ano:2019, tipo:"carro", categoria:"Hatch", motor:"1.2 flex", potenciaCv:88, cambio:"CVT", combustivel:"flex", gc:12.5, ge:14.8, ec:8.7, ee:10.3},
+
+  /* ---------- Kia ---------- */
+  {marca:"Kia", modelo:"Sportage 1.6 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.6 turbo gasolina", potenciaCv:180, cambio:"Automático", combustivel:"gasolina", gc:10.2, ge:12.5, ec:null, ee:null},
+  {marca:"Kia", modelo:"Seltos 1.6", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.6 flex", potenciaCv:123, cambio:"CVT", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+  {marca:"Kia", modelo:"Stonic 1.4", ano:2020, tipo:"carro", categoria:"SUV", motor:"1.4 flex", potenciaCv:100, cambio:"CVT", combustivel:"flex", gc:11.0, ge:13.2, ec:7.7, ee:9.2},
+  {marca:"Kia", modelo:"Cerato 2.0", ano:2019, tipo:"carro", categoria:"Sedã", motor:"2.0 flex", potenciaCv:150, cambio:"Automático", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+  {marca:"Kia", modelo:"Picanto 1.0", ano:2019, tipo:"carro", categoria:"Hatch", motor:"1.0 flex", potenciaCv:80, cambio:"Manual", combustivel:"flex", gc:13.0, ge:15.0, ec:9.1, ee:10.5},
+
+  /* ---------- Caoa Chery ---------- */
+  {marca:"Caoa Chery", modelo:"Tiggo 5X 1.5 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"1.5 turbo flex", potenciaCv:150, cambio:"CVT", combustivel:"flex", gc:10.5, ge:12.8, ec:7.3, ee:8.9},
+  {marca:"Caoa Chery", modelo:"Tiggo 7 1.6 turbo", ano:2022, tipo:"carro", categoria:"SUV", motor:"1.6 turbo gasolina", potenciaCv:187, cambio:"Automático", combustivel:"gasolina", gc:9.8, ge:12.0, ec:null, ee:null},
+  {marca:"Caoa Chery", modelo:"Arrizo 6 1.5 turbo", ano:2021, tipo:"carro", categoria:"Sedã", motor:"1.5 turbo flex", potenciaCv:150, cambio:"CVT", combustivel:"flex", gc:10.8, ge:13.0, ec:7.5, ee:9.0},
+  {marca:"Caoa Chery", modelo:"Tiggo 3X 1.5", ano:2020, tipo:"carro", categoria:"SUV", motor:"1.5 flex", potenciaCv:113, cambio:"Automático", combustivel:"flex", gc:11.0, ge:13.0, ec:7.7, ee:9.0},
+
+  /* ---------- BYD (híbridos a gasolina) ---------- */
+  {marca:"BYD", modelo:"Song Plus DM-i", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.5 híbrido plug-in", potenciaCv:235, cambio:"Automático", combustivel:"gasolina", gc:16.0, ge:18.5, ec:null, ee:null},
+  {marca:"BYD", modelo:"King DM-i", ano:2024, tipo:"carro", categoria:"Sedã", motor:"1.5 híbrido plug-in", potenciaCv:235, cambio:"Automático", combustivel:"gasolina", gc:15.5, ge:18.0, ec:null, ee:null},
+  {marca:"BYD", modelo:"Seal DM-i", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.5 híbrido plug-in", potenciaCv:218, cambio:"Automático", combustivel:"gasolina", gc:14.5, ge:17.0, ec:null, ee:null},
+
+  /* ---------- GWM ---------- */
+  {marca:"GWM", modelo:"Haval H6 2.0 turbo", ano:2023, tipo:"carro", categoria:"SUV", motor:"2.0 turbo gasolina", potenciaCv:224, cambio:"Automático", combustivel:"gasolina", gc:9.5, ge:11.8, ec:null, ee:null},
+  {marca:"GWM", modelo:"Haval Jolion 1.5 turbo", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.5 turbo gasolina", potenciaCv:150, cambio:"Automático", combustivel:"gasolina", gc:10.2, ge:12.5, ec:null, ee:null},
+  {marca:"GWM", modelo:"Haval H6 HEV", ano:2024, tipo:"carro", categoria:"SUV", motor:"1.5 híbrido", potenciaCv:243, cambio:"Automático", combustivel:"gasolina", gc:17.5, ge:19.0, ec:null, ee:null},
+  {marca:"GWM", modelo:"Poer 2.0 diesel", ano:2023, tipo:"diesel", categoria:"Picape", motor:"2.0 turbodiesel", potenciaCv:163, cambio:"Automático", combustivel:"diesel", gc:8.0, ge:9.8, ec:null, ee:null},
+
+  /* ---------- Ram ---------- */
+  {marca:"Ram", modelo:"1500 3.6 V6", ano:2020, tipo:"carro", categoria:"Picape", motor:"3.6 V6 gasolina", potenciaCv:305, cambio:"Automático", combustivel:"gasolina", gc:6.8, ge:9.2, ec:null, ee:null},
+  {marca:"Ram", modelo:"Rampage 2.0 diesel", ano:2024, tipo:"diesel", categoria:"Picape", motor:"2.0 turbodiesel", potenciaCv:200, cambio:"Automático", combustivel:"diesel", gc:8.5, ge:10.5, ec:null, ee:null},
+
+  /* ---------- Motos: Honda ---------- */
+  {marca:"Honda", modelo:"CG 160 Fan", ano:2023, tipo:"moto", categoria:"Moto", motor:"160cc monocilíndrico", potenciaCv:15, cambio:"Manual", combustivel:"gasolina", gc:38.0, ge:41.0, ec:null, ee:null},
+  {marca:"Honda", modelo:"Biz 125", ano:2022, tipo:"moto", categoria:"Moto", motor:"125cc monocilíndrico", potenciaCv:9, cambio:"Manual", combustivel:"gasolina", gc:42.0, ge:45.0, ec:null, ee:null},
+  {marca:"Honda", modelo:"NXR 160 Bros", ano:2024, tipo:"moto", categoria:"Moto", motor:"160cc monocilíndrico", potenciaCv:14, cambio:"Manual", combustivel:"gasolina", gc:33.0, ge:36.0, ec:null, ee:null},
+  {marca:"Honda", modelo:"PCX 160", ano:2023, tipo:"moto", categoria:"Moto", motor:"160cc monocilíndrico", potenciaCv:16, cambio:"CVT", combustivel:"gasolina", gc:35.0, ge:38.0, ec:null, ee:null},
+
+  /* ---------- Motos: Yamaha ---------- */
+  {marca:"Yamaha", modelo:"Factor 150", ano:2023, tipo:"moto", categoria:"Moto", motor:"149cc monocilíndrico", potenciaCv:12, cambio:"Manual", combustivel:"gasolina", gc:38.0, ge:41.0, ec:null, ee:null},
+  {marca:"Yamaha", modelo:"Fazer 250", ano:2022, tipo:"moto", categoria:"Moto", motor:"250cc monocilíndrico", potenciaCv:21, cambio:"Manual", combustivel:"gasolina", gc:30.0, ge:33.0, ec:null, ee:null},
+  {marca:"Yamaha", modelo:"NMAX 160", ano:2024, tipo:"moto", categoria:"Moto", motor:"155cc monocilíndrico", potenciaCv:15, cambio:"CVT", combustivel:"gasolina", gc:34.0, ge:37.0, ec:null, ee:null},
+  {marca:"Yamaha", modelo:"MT-03", ano:2021, tipo:"moto", categoria:"Moto", motor:"321cc bicilíndrico", potenciaCv:42, cambio:"Manual", combustivel:"gasolina", gc:22.0, ge:25.0, ec:null, ee:null},
+  {marca:"Yamaha", modelo:"Crosser 150", ano:2021, tipo:"moto", categoria:"Moto", motor:"149cc monocilíndrico", potenciaCv:12, cambio:"Manual", combustivel:"gasolina", gc:35.0, ge:38.0, ec:null, ee:null},
+
+  /* ---------- Motos: Suzuki ---------- */
+  {marca:"Suzuki", modelo:"Yes 125", ano:2022, tipo:"moto", categoria:"Moto", motor:"125cc monocilíndrico", potenciaCv:9, cambio:"Manual", combustivel:"gasolina", gc:40.0, ge:43.0, ec:null, ee:null},
+  {marca:"Suzuki", modelo:"GSX-R 150", ano:2022, tipo:"moto", categoria:"Moto", motor:"150cc monocilíndrico", potenciaCv:19, cambio:"Manual", combustivel:"gasolina", gc:32.0, ge:36.0, ec:null, ee:null},
+
+  /* ---------- Motos: Kawasaki ---------- */
+  {marca:"Kawasaki", modelo:"Ninja 400", ano:2022, tipo:"moto", categoria:"Moto", motor:"399cc bicilíndrico", potenciaCv:45, cambio:"Manual", combustivel:"gasolina", gc:21.0, ge:24.0, ec:null, ee:null},
+  {marca:"Kawasaki", modelo:"Versys-X 300", ano:2021, tipo:"moto", categoria:"Moto", motor:"296cc bicilíndrico", potenciaCv:40, cambio:"Manual", combustivel:"gasolina", gc:23.0, ge:26.0, ec:null, ee:null},
+
+  /* ---------- Motos: Royal Enfield ---------- */
+  {marca:"Royal Enfield", modelo:"Hunter 350", ano:2024, tipo:"moto", categoria:"Moto", motor:"349cc monocilíndrico", potenciaCv:20, cambio:"Manual", combustivel:"gasolina", gc:28.0, ge:31.0, ec:null, ee:null},
+  {marca:"Royal Enfield", modelo:"Classic 350", ano:2023, tipo:"moto", categoria:"Moto", motor:"349cc monocilíndrico", potenciaCv:20, cambio:"Manual", combustivel:"gasolina", gc:27.0, ge:30.0, ec:null, ee:null}
+];
+
+</script>
+<script>
+/* =========================================================================
+   Combustível+ · mapa-melhorias.js
+   Melhorias do mapa da aba Viagem (Leaflet 1.9.4), sem dependências.
+
+   API pública (window.MapaMelhorias):
+
+     instalar(mapa, L, opcoes)
+         Habilita o arrasto com um dedo e o zoom por pinça, força
+         touch-action:none SÓ no container do mapa e (por padrão) adiciona o
+         controle customizado. Idempotente: pode ser chamado mais de uma vez.
+         opcoes: { passo=120, espacamento=70, maxSetas=400,
+                   controles=true, posicao="topright", centro, zoom }
+
+     controles(mapa, opcoes)
+         Adiciona (uma única vez) o controle acessível com as setas de
+         deslocamento ↑ ↓ ← →, recentrar, enquadrar rota e alternar "seguir".
+         Retorna o L.Control criado (ou o já existente) / null sem Leaflet.
+         opcoes: { posicao="topright", centro, zoom }
+
+     mostrarRota(mapa, geojson, opcoes)
+         Desenha a rota (polyline) e as setas de SENTIDO ao longo da via,
+         espaçadas a cada ~60-80 px e rotacionadas pelo rumo do segmento.
+         Aceita GeoJSON (Feature, FeatureCollection, LineString,
+         MultiLineString, Polygon, MultiPolygon, GeometryCollection),
+         array de [lat,lng], array de arrays, resposta do OSRM com routes ou
+         qualquer objeto com geometry/latlngs. Coordenadas GeoJSON são
+         [lng,lat]; arrays simples são [lat,lng].
+         opcoes: { cor="#FF8C1A", enquadrar=true, setas=true,
+                   espacamento=70, peso=5, opacidade=.95, maxSetas=400 }
+         Retorna o L.LayerGroup da rota ou null se não houver linha válida.
+
+     limparRota(mapa)
+         Remove rota, setas e listeners. Seguro quando não há rota.
+
+     enquadrar(mapa, camada?)
+         fitBounds com padding. camada pode ser um Layer com getBounds(),
+         um LatLngBounds ou um array de latlngs; sem camada usa a rota atual.
+         Retorna true/false (false quando não há o que enquadrar).
+
+     seguir(mapa, ativo, alvo?)
+         Liga/desliga o modo "seguir" e guarda o estado. Se alvo vier
+         (L.LatLng, [lat,lng] ou {lat,lng}), centraliza nele ao ligar.
+         Arrastar o mapa desliga o modo. Retorna o estado booleano.
+
+   Integração: carregue mapa-melhorias.css DEPOIS de leaflet.min.css e este
+   script depois do Leaflet. O CSS é escopado a #viagem-mapa e ao controle,
+   então nada fora do mapa muda.
+   ========================================================================= */
+(function () {
+  "use strict";
+
+  var ESTADOS = new WeakMap();
+
+  function estado(mapa) {
+    var st = ESTADOS.get(mapa);
+    if (!st) {
+      st = {
+        L: null,
+        opcoes: null,
+        centroInicial: null,
+        controle: null,
+        botaoSeguir: null,
+        seguirAtivo: false,
+        alvo: null,
+        onDragSeguir: null,
+        rotaGrupo: null,
+        setasGrupo: null,
+        rotaLinhas: null,
+        rotaBounds: null,
+        rotaCor: null,
+        setasOpcoes: null,
+        onZoomSetas: null
+      };
+      ESTADOS.set(mapa, st);
+    }
+    return st;
+  }
+
+  function obterL(st) {
+    return st.L || (typeof window !== "undefined" ? window.L : null);
+  }
+
+  function opcoesPadrao() {
+    return { passo: 120, espacamento: 70, maxSetas: 400, controles: true, posicao: "topright" };
+  }
+
+  /* Cor usada em atributos SVG: aceita só caracteres seguros, sem aspas. */
+  function corSegura(cor) {
+    if (typeof cor === "string" && /^[#a-zA-Z0-9(),.%\s-]{3,40}$/.test(cor)) return cor;
+    return "#FF8C1A";
+  }
+
+  function ehParLatLng(x) {
+    return Array.isArray(x) && x.length >= 2 &&
+      typeof x[0] === "number" && typeof x[1] === "number";
+  }
+
+  function todosParesLL(arr) {
+    for (var i = 0; i < arr.length; i++) if (!ehParLatLng(arr[i])) return false;
+    return arr.length > 0;
+  }
+
+  /* Extrai linhas (arrays de L.LatLng) de GeoJSON, arrays ou resposta OSRM. */
+  function linhasDeGeoJSON(geojson, L) {
+    var linhas = [];
+
+    function coordenadasGeoJSON(coords) {
+      return (coords || []).map(function (c) {
+        return L.latLng(c[1], c[0]);
+      });
+    }
+
+    function visitar(g) {
+      if (!g) return;
+      if (typeof g === "string") {
+        try { visitar(JSON.parse(g)); } catch (e) { /* texto inválido: ignora */ }
+        return;
+      }
+      if (Array.isArray(g)) {
+        if (!g.length) return;
+        if (ehParLatLng(g)) return; /* ponto solto */
+        if (todosParesLL(g)) {
+          linhas.push(g.map(function (c) { return L.latLng(c[0], c[1]); }));
+          return;
+        }
+        for (var i = 0; i < g.length; i++) visitar(g[i]);
+        return;
+      }
+      if (typeof g !== "object") return;
+      if (typeof g.lat === "number") return; /* LatLng / {lat,lng} */
+
+      if (g.type === "FeatureCollection") {
+        (g.features || []).forEach(visitar);
+        return;
+      }
+      if (g.type === "Feature") { visitar(g.geometry); return; }
+      if (g.type === "GeometryCollection") {
+        (g.geometries || []).forEach(visitar);
+        return;
+      }
+
+      var coords = g.coordinates;
+      if (g.type && coords) {
+        if (g.type === "LineString") {
+          linhas.push(coordenadasGeoJSON(coords));
+        } else if (g.type === "MultiLineString" || g.type === "Polygon") {
+          coords.forEach(function (l) { linhas.push(coordenadasGeoJSON(l)); });
+        } else if (g.type === "MultiPolygon") {
+          coords.forEach(function (p) {
+            p.forEach(function (l) { linhas.push(coordenadasGeoJSON(l)); });
+          });
+        }
+        return; /* Point / MultiPoint: nada a desenhar como rota */
+      }
+      if (g.routes) { /* OSRM: { routes:[{ geometry:{...} }] } */
+        (g.routes || []).forEach(function (r) { if (r) visitar(r.geometry || r); });
+        return;
+      }
+      if (coords) { /* sem type, mas com coordinates: assume linha */
+        if (Array.isArray(coords) && coords.length && Array.isArray(coords[0]) &&
+            typeof coords[0][0] === "number") {
+          linhas.push(coordenadasGeoJSON(coords));
+        }
+        return;
+      }
+      if (g.geometry) visitar(g.geometry);
+      if (g.latlngs) visitar(g.latlngs);
+    }
+
+    visitar(geojson);
+
+    return linhas.filter(function (l) {
+      return l && l.length >= 2;
+    });
+  }
+
+  /* Cria/enable um handler do Leaflet mesmo que o build o tenha omitido. */
+  function garantirHandler(mapa, nome, Classe) {
+    try {
+      if (!mapa[nome] && Classe && typeof mapa.addHandler === "function") {
+        mapa.addHandler(nome, Classe);
+      }
+      if (mapa[nome] && typeof mapa[nome].enable === "function") mapa[nome].enable();
+    } catch (e) { /* handler indisponível: segue sem quebrar */ }
+  }
+
+  function instalar(mapa, L, opcoes) {
+    if (!mapa || !L) return null;
+    var st = estado(mapa);
+    st.L = L;
+    st.opcoes = Object.assign(opcoesPadrao(), st.opcoes || {}, opcoes || {});
+
+    if (!st.centroInicial) {
+      st.centroInicial = {
+        centro: st.opcoes.centro || mapa.getCenter(),
+        zoom: typeof st.opcoes.zoom === "number" ? st.opcoes.zoom : mapa.getZoom()
+      };
+    }
+
+    /* Correção do gesto: o navegador entrega o toque ao Leaflet e não rola
+       a página a partir do mapa. Fora do mapa a rolagem permanece normal. */
+    var cont = typeof mapa.getContainer === "function" ? mapa.getContainer() : null;
+    if (cont) {
+      cont.classList.add("mapa-melhorias");
+      cont.style.touchAction = "none";
+      cont.style.msTouchAction = "none";
+      cont.style.webkitUserSelect = "none";
+      cont.style.userSelect = "none";
+      cont.style.webkitTouchCallout = "none";
+    }
+
+    garantirHandler(mapa, "dragging", L.Drag);
+    garantirHandler(mapa, "touchZoom", L.TouchZoom);
+
+    /* Mantém as opções coerentes mesmo quando o handler já existia. */
+    try {
+      mapa.options.dragging = true;
+      mapa.options.touchZoom = true;
+    } catch (e) { /* opções somente leitura: ignora */ }
+
+    if (st.opcoes.controles !== false) controles(mapa, st.opcoes);
+    return mapa;
+  }
+
+  /* ------------------------------ controle ------------------------------ */
+
+  function svgSeta(graus) {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"' +
+      (graus ? ' style="transform:rotate(' + graus + 'deg)"' : '') +
+      '><path d="M12 4l8 9h-5v7h-6v-7H4z"/></svg>';
+  }
+
+  var SVG_RECENTRAR = '<svg class="mm-contorno" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
+
+  var SVG_ENQUADRAR = '<svg class="mm-contorno" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>' +
+    '<path d="M8 14c2-3 6 1 8-3"/></svg>';
+
+  var SVG_SEGUIR = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+    '<path d="M12 3l8 18-8-4-8 4z"/></svg>';
+
+  function botao(acao, rotulo, icone, extras) {
+    return '<button type="button" data-acao="' + acao + '" aria-label="' + rotulo +
+      '" title="' + rotulo + '"' + (extras || "") + '>' + icone + '</button>';
+  }
+
+  function markupControle() {
+    return '<div class="mm-grade">' +
+        botao("cima", "Deslocar o mapa para cima", svgSeta(0)) +
+        botao("esquerda", "Deslocar o mapa para a esquerda", svgSeta(-90)) +
+        botao("recentrar", "Recentrar o mapa", SVG_RECENTRAR) +
+        botao("direita", "Deslocar o mapa para a direita", svgSeta(90)) +
+        botao("baixo", "Deslocar o mapa para baixo", svgSeta(180)) +
+      '</div>' +
+      '<div class="mm-extras">' +
+        botao("enquadrar", "Enquadrar a rota no mapa", SVG_ENQUADRAR) +
+        botao("seguir", "Seguir o trajeto", SVG_SEGUIR, ' aria-pressed="false"') +
+      '</div>';
+  }
+
+  function atualizarBotaoSeguir(st) {
+    var b = st.botaoSeguir;
+    if (!b) return;
+    var ativo = !!st.seguirAtivo;
+    b.setAttribute("aria-pressed", ativo ? "true" : "false");
+    b.setAttribute("aria-label", ativo ? "Parar de seguir o trajeto" : "Seguir o trajeto");
+    b.setAttribute("title", ativo ? "Parar de seguir" : "Seguir o trajeto");
+  }
+
+  function executar(mapa, st, acao) {
+    if (acao === "cima" || acao === "baixo" || acao === "esquerda" || acao === "direita") {
+      deslocar(mapa, st, acao);
+    } else if (acao === "recentrar") {
+      recentrar(mapa, st);
+    } else if (acao === "enquadrar") {
+      enquadrar(mapa);
+    } else if (acao === "seguir") {
+      seguir(mapa, !st.seguirAtivo);
+    }
+  }
+
+  function controles(mapa, opcoes) {
+    if (!mapa) return null;
+    var st = estado(mapa);
+    var L = obterL(st);
+    if (!L) return null;
+    if (st.controle) return st.controle;
+
+    opcoes = opcoes || st.opcoes || {};
+    if (!st.centroInicial) {
+      st.centroInicial = {
+        centro: opcoes.centro || mapa.getCenter(),
+        zoom: typeof opcoes.zoom === "number" ? opcoes.zoom : mapa.getZoom()
+      };
+    }
+
+    var Controle = L.Control.extend({
+      options: { position: opcoes.posicao || "topright" },
+      onAdd: function () {
+        var div = L.DomUtil.create("div", "leaflet-control mapa-melhorias-control");
+        div.setAttribute("role", "group");
+        div.setAttribute("aria-label", "Controles do mapa");
+        div.innerHTML = markupControle();
+        L.DomEvent.disableClickPropagation(div);
+        L.DomEvent.disableScrollPropagation(div);
+        return div;
+      }
+    });
+
+    var ctrl = new Controle();
+    ctrl.addTo(mapa);
+    st.controle = ctrl;
+
+    var el = ctrl.getContainer();
+    st.botaoSeguir = el.querySelector('[data-acao="seguir"]');
+
+    el.addEventListener("click", function (ev) {
+      var alvo = ev.target;
+      while (alvo && alvo !== el && !(alvo.getAttribute && alvo.getAttribute("data-acao"))) {
+        alvo = alvo.parentNode;
+      }
+      if (!alvo || alvo === el || !alvo.getAttribute) return;
+      executar(mapa, st, alvo.getAttribute("data-acao"));
+    });
+
+    var TECLAS = { ArrowUp: "cima", ArrowDown: "baixo", ArrowLeft: "esquerda", ArrowRight: "direita" };
+    el.addEventListener("keydown", function (ev) {
+      if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      var acao = TECLAS[ev.key];
+      if (!acao) return;
+      ev.preventDefault();
+      deslocar(mapa, st, acao);
+    });
+
+    atualizarBotaoSeguir(st);
+    return ctrl;
+  }
+
+  /* ---------------------------- deslocamento ---------------------------- */
+
+  var PASSOS = { cima: [0, -1], baixo: [0, 1], esquerda: [-1, 0], direita: [1, 0] };
+
+  function deslocar(mapa, st, direcao) {
+    var base = PASSOS[direcao];
+    if (!base || typeof mapa.panBy !== "function") return;
+    if (st.seguirAtivo) seguir(mapa, false);
+    var passo = (st.opcoes && st.opcoes.passo) || 120;
+    try {
+      mapa.panBy([base[0] * passo, base[1] * passo], { animate: true });
+    } catch (e) {
+      try { mapa.panBy([base[0] * passo, base[1] * passo]); } catch (e2) { /* ignora */ }
+    }
+  }
+
+  function recentrar(mapa, st) {
+    var c = st.centroInicial;
+    if (!c) return false;
+    if (st.seguirAtivo) seguir(mapa, false);
+    try {
+      mapa.setView(c.centro, c.zoom, { animate: true });
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* ------------------------------- seguir ------------------------------- */
+
+  function alvoParaLatLng(st, alvo) {
+    var L = obterL(st);
+    if (!alvo || !L) return null;
+    if (Array.isArray(alvo) && alvo.length >= 2) return L.latLng(alvo[0], alvo[1]);
+    if (typeof alvo.lat === "number" && typeof alvo.lng === "number") return alvo;
+    return null;
+  }
+
+  function seguir(mapa, ativo, alvo) {
+    if (!mapa) return false;
+    var st = estado(mapa);
+    if (alvo !== undefined && alvo !== null) {
+      var ll = alvoParaLatLng(st, alvo);
+      if (ll) st.alvo = ll;
+    }
+    st.seguirAtivo = !!ativo;
+
+    if (st.seguirAtivo) {
+      if (st.alvo && typeof mapa.panTo === "function") {
+        try { mapa.panTo(st.alvo); } catch (e) { /* ignora */ }
+      }
+      if (!st.onDragSeguir) {
+        st.onDragSeguir = function () { seguir(mapa, false); };
+        mapa.once("dragstart", st.onDragSeguir);
+      }
+    } else if (st.onDragSeguir) {
+      mapa.off("dragstart", st.onDragSeguir);
+      st.onDragSeguir = null;
+    }
+
+    atualizarBotaoSeguir(st);
+    return st.seguirAtivo;
+  }
+
+  /* -------------------------------- rota -------------------------------- */
+
+  function iconeSeta(L, angulo, cor) {
+    var a = Math.round((angulo || 0) * 10) / 10;
+    var html = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="-10 -10 20 20" ' +
+      'aria-hidden="true" focusable="false" style="transform:rotate(' + a + 'deg)">' +
+      '<path d="M-7 0h11M0-6l6 6-6 6" fill="none" stroke="' + corSegura(cor) +
+      '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    return L.divIcon({
+      className: "mapa-melhorias-seta",
+      html: html,
+      iconSize: [20, 20],
+      iconAnchor: [10, 10]
+    });
+  }
+
+  function distribuirSetas(mapa, L, linha, grupo, espacamento, cor, limite) {
+    var pts = linha.map(function (ll) { return mapa.latLngToLayerPoint(ll); });
+    var acumulado = espacamento / 2;
+
+    for (var i = 1; i < pts.length && limite.n < limite.max; i++) {
+      var a = pts[i - 1];
+      var b = pts[i];
+      var seg = a.distanceTo(b);
+      if (!seg) continue;
+
+      var d = acumulado;
+      while (d <= seg && limite.n < limite.max) {
+        var t = d / seg;
+        var p = L.point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        var ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+        L.marker(mapa.layerPointToLatLng(p), {
+          icon: iconeSeta(L, ang, cor),
+          interactive: false,
+          keyboard: false
+        }).addTo(grupo);
+        limite.n++;
+        d += espacamento;
+      }
+      acumulado = d - seg;
+    }
+  }
+
+  function desenharSetas(mapa) {
+    var st = estado(mapa);
+    var L = obterL(st);
+    if (!L || !st.rotaGrupo || !st.rotaLinhas) return;
+
+    var tamanho = typeof mapa.getSize === "function" ? mapa.getSize() : null;
+    if (tamanho && !tamanho.x) return;
+
+    if (!st.setasGrupo) st.setasGrupo = L.layerGroup().addTo(mapa);
+    st.setasGrupo.clearLayers();
+
+    var espacamento = (st.setasOpcoes && st.setasOpcoes.espacamento) || 70;
+    var limite = {
+      n: 0,
+      max: (st.setasOpcoes && st.setasOpcoes.maxSetas) || 400
+    };
+    for (var i = 0; i < st.rotaLinhas.length && limite.n < limite.max; i++) {
+      distribuirSetas(mapa, L, st.rotaLinhas[i], st.setasGrupo, espacamento, st.rotaCor, limite);
+    }
+
+    if (!st.onZoomSetas) {
+      st.onZoomSetas = function () { desenharSetas(mapa); };
+      mapa.on("zoomend", st.onZoomSetas);
+    }
+  }
+
+  function mostrarRota(mapa, geojson, opcoes) {
+    if (!mapa) return null;
+    var st = estado(mapa);
+    var L = obterL(st);
+    if (!L) return null;
+
+    var opt = Object.assign({
+      cor: "#FF8C1A",
+      enquadrar: true,
+      setas: true,
+      espacamento: 70,
+      peso: 5,
+      opacidade: 0.95,
+      maxSetas: 400
+    }, st.opcoes || {}, opcoes || {});
+
+    var linhas = linhasDeGeoJSON(geojson, L);
+    if (!linhas.length) return null; /* nada válido: mantém o que já existe */
+
+    limparRota(mapa);
+
+    var grupo = L.layerGroup();
+    var bounds = L.latLngBounds([]);
+    var cor = corSegura(opt.cor);
+
+    linhas.forEach(function (linha) {
+      /* contorno escuro para contraste sobre qualquer tile */
+      L.polyline(linha, {
+        color: "#0E1013",
+        weight: opt.peso + 3,
+        opacity: 0.55,
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false
+      }).addTo(grupo);
+      L.polyline(linha, {
+        color: cor,
+        weight: opt.peso,
+        opacity: opt.opacidade,
+        lineCap: "round",
+        lineJoin: "round",
+        className: "mapa-melhorias-rota",
+        interactive: false
+      }).addTo(grupo);
+      linha.forEach(function (ll) { bounds.extend(ll); });
+    });
+
+    grupo.addTo(mapa);
+    st.rotaGrupo = grupo;
+    st.rotaLinhas = linhas;
+    st.rotaBounds = bounds.isValid() ? bounds : null;
+    st.rotaCor = cor;
+    st.setasOpcoes = {
+      espacamento: Math.max(40, Number(opt.espacamento) || 70),
+      maxSetas: Math.max(0, Number(opt.maxSetas) || 400)
+    };
+
+    if (opt.setas) desenharSetas(mapa);
+    if (opt.enquadrar) enquadrar(mapa, st.rotaBounds);
+
+    return grupo;
+  }
+
+  function limparRota(mapa) {
+    if (!mapa) return;
+    var st = estado(mapa);
+    if (st.rotaGrupo) {
+      mapa.removeLayer(st.rotaGrupo);
+      st.rotaGrupo = null;
+    }
+    if (st.setasGrupo) {
+      mapa.removeLayer(st.setasGrupo);
+      st.setasGrupo = null;
+    }
+    if (st.onZoomSetas) {
+      mapa.off("zoomend", st.onZoomSetas);
+      st.onZoomSetas = null;
+    }
+    st.rotaLinhas = null;
+    st.rotaBounds = null;
+    st.rotaCor = null;
+    st.setasOpcoes = null;
+  }
+
+  function enquadrar(mapa, camada) {
+    if (!mapa) return false;
+    var st = estado(mapa);
+    var L = obterL(st);
+    if (!L) return false;
+
+    var bounds = null;
+    try {
+      if (camada) {
+        if (typeof camada.getBounds === "function") bounds = camada.getBounds();
+        else if (typeof camada.isValid === "function") bounds = camada;
+        else if (Array.isArray(camada)) bounds = L.latLngBounds(camada);
+        else if (typeof camada.getLatLng === "function") bounds = L.latLngBounds([camada.getLatLng()]);
+      }
+      if (!bounds || typeof bounds.isValid !== "function" || !bounds.isValid()) {
+        bounds = st.rotaBounds;
+      }
+    } catch (e) {
+      bounds = st.rotaBounds;
+    }
+
+    if (!bounds || typeof bounds.isValid !== "function" || !bounds.isValid()) return false;
+
+    try {
+      mapa.fitBounds(bounds, { padding: [32, 32], maxZoom: 16, animate: true });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  window.MapaMelhorias = {
+    instalar: instalar,
+    controles: controles,
+    mostrarRota: mostrarRota,
+    limparRota: limparRota,
+    enquadrar: enquadrar,
+    seguir: seguir
+  };
+})();
+
+</script>
+<script>
+/* ============================================================================
+   NavegacaoGPS - navegação ao vivo estilo Waze para a aba "Viagem" do
+   Combustível+. Módulo autossuficiente: não depende de nada além de
+   window.L (Leaflet 1.9.4) e das APIs do navegador (Geolocation, fetch,
+   speechSynthesis).
+
+   Uso típico (outro agente faz a integração):
+       NavegacaoGPS.instalar(mapaViagem, L);
+       NavegacaoGPS.iniciarRota({lat:-3.1, lon:-60.0, nome:"Destino"});
+       NavegacaoGPS.parar();
+
+   API pública (window.NavegacaoGPS):
+     instalar(mapa, L)            -> prepara camadas, painel e CSS; retorna a API.
+     iniciarRota(destino, opcoes) -> Promise<boolean>.
+                                    destino = {lat, lon, nome}
+                                    opcoes  = {origem?:{lat,lon}, passo?:boolean}
+                                    Usa o GPS atual como origem quando omitida.
+     parar()                     -> encerra o watchPosition e remove painel/marcadores.
+     estaAtivo()                 -> boolean.
+     seguir()                    -> recentraliza o mapa na posição atual (e reativa o modo seguir).
+     alternarVoz()               -> liga/desliga a voz; retorna boolean.
+     ultimaRota                  -> {geojson, passos, distanciaKm, duracaoSeg} | null.
+
+   Comportamento offline-first: sem internet (ou OSRM fora do ar) o módulo
+   desenha uma linha reta estimada, avisa no painel e continua funcionando;
+   nunca lança erro no fluxo normal do app.
+   ============================================================================ */
+(function () {
+  "use strict";
+
+  /* --------------------------- constantes e SVG --------------------------- */
+  var RAD = Math.PI / 180;
+
+  // Ícones da barra de controles (SVG inline próprio, sem dependências).
+  var SVG_RECENTRAR =
+    '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
+      '<circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>' +
+      '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>';
+  var SVG_FOLLOW =
+    '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+      '<path d="M12 3l8 18-8-5-8 5z" fill="currentColor"/></svg>';
+  var SVG_VOZ_ON =
+    '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 10v4h4l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/>' +
+      '<path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6a8 8 0 0 1 0 12"/></svg>';
+  var SVG_VOZ_OFF =
+    '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 10v4h4l5 4V6l-5 4H4z" fill="currentColor" stroke="none"/>' +
+      '<path d="M16 9l5 6"/><path d="M21 9l-5 6"/></svg>';
+  var SVG_FECHAR =
+    '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+      '<path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+  // Seta de posição (aponta para cima; rotacionada conforme o heading).
+  var SVG_SETA =
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+      '<path d="M12 2.5 20.5 21 12 16.5 3.5 21Z" fill="#fff" stroke="#ff8c1a" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+
+  // Pino de destino.
+  var SVG_DESTINO =
+    '<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true" focusable="false">' +
+      '<path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7z" fill="#ff8c1a" stroke="#141519" stroke-width="1.2"/>' +
+      '<circle cx="12" cy="9" r="2.6" fill="#141519"/></svg>';
+
+  // CSS injetado uma única vez. Tudo com prefixo .navgps para não vazar.
+  var CSS =
+    '.navgps-painel{position:fixed;left:50%;transform:translateX(-50%);' +
+      'bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(560px,calc(100vw - 24px));' +
+      'z-index:1200;display:flex;flex-direction:column;gap:8px;font-family:inherit;color:#fff;pointer-events:none}' +
+    '.navgps-painel[hidden]{display:none}' +
+    '.navgps-painel [hidden]{display:none!important}' +
+    '.navgps-painel>*{pointer-events:auto}' +
+    '.navgps-topo{display:flex;justify-content:flex-end;gap:8px}' +
+    '.navgps-btn{width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.18);' +
+      'background:rgba(20,22,26,.92);color:#fff;display:grid;place-items:center;cursor:pointer;' +
+      'box-shadow:0 4px 14px rgba(0,0,0,.4);padding:0}' +
+    '.navgps-btn:hover{background:#262a31}' +
+    '.navgps-btn:focus-visible{outline:3px solid #ff8c1a;outline-offset:2px}' +
+    '.navgps-btn[aria-pressed="true"]{background:#ff8c1a;color:#141519;border-color:#ff8c1a}' +
+    '.navgps-btn svg{display:block}' +
+    '.navgps-barra{background:rgba(18,20,24,.97);border:1px solid rgba(255,255,255,.12);border-radius:16px;' +
+      'padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}' +
+    '.navgps-manobra{display:flex;align-items:center;gap:12px;min-height:44px}' +
+    '.navgps-icone{flex:0 0 44px;width:44px;height:44px;border-radius:12px;background:rgba(255,140,26,.15);' +
+      'color:#ff8c1a;display:grid;place-items:center}' +
+    '.navgps-textos{min-width:0}' +
+    '.navgps-instrucao{display:block;font-size:16px;line-height:1.25;font-weight:800}' +
+    '.navgps-instrucao-dist{display:block;color:#b8bcc4;font-size:13px;margin-top:2px;font-weight:600}' +
+    '.navgps-meta{display:flex;gap:18px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1)}' +
+    '.navgps-meta>div{display:flex;flex-direction:column;line-height:1.1}' +
+    '.navgps-meta span{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}' +
+    '.navgps-meta small{font-size:11px;color:#9aa0a8;text-transform:uppercase;letter-spacing:.06em;margin-top:3px}' +
+    '.navgps-aviso{background:#3a1d1d;border:1px solid #7a3434;color:#ffd7d7;padding:10px 12px;' +
+      'border-radius:12px;font-size:13px;line-height:1.35}' +
+    '.navgps-aviso[data-tipo="info"]{background:#1d2a3a;border-color:#34557a;color:#d7e8ff}' +
+    '.navgps-fora{display:flex;align-items:center;gap:10px;justify-content:space-between;' +
+      'background:#3a2a12;border:1px solid #7a5a2a;color:#ffe3b8;padding:10px 12px;border-radius:12px;' +
+      'font-size:13px;font-weight:600}' +
+    '.navgps-btn-recalcular{border:0;background:#ff8c1a;color:#141519;font-weight:800;padding:8px 12px;' +
+      'border-radius:9px;cursor:pointer;font-size:13px}' +
+    '.navgps-btn-recalcular:focus-visible{outline:3px solid #fff;outline-offset:2px}' +
+    '.navgps-live{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;' +
+      'clip:rect(0 0 0 0);white-space:nowrap;border:0}' +
+    '.navgps-pos-icone,.navgps-destino-icone{background:none;border:0}' +
+    '.navgps-seta-rot{width:44px;height:44px;display:grid;place-items:center;transition:transform .25s linear;' +
+      'will-change:transform;filter:drop-shadow(0 2px 5px rgba(0,0,0,.6))}' +
+    '.navgps-seta-rot svg{width:34px;height:34px;display:block}' +
+    '@media (prefers-reduced-motion: reduce){.navgps-seta-rot{transition:none}}' +
+    '@media (max-width:520px){' +
+      '.navgps-painel{bottom:calc(8px + env(safe-area-inset-bottom,0px));width:calc(100vw - 16px)}' +
+      '.navgps-instrucao{font-size:15px}' +
+      '.navgps-meta{gap:14px}' +
+      '.navgps-btn{width:40px;height:40px}}';
+
+  /* ------------------------------- estado -------------------------------- */
+  var estado = {
+    instalado: false,
+    mapa: null,
+    L: null,
+    camadas: null,          // L.layerGroup com rota, marcador, precisão e destino
+    painel: null,           // DOM do painel (barra inferior + controles)
+    els: {},                // referências aos elementos do painel
+    ativo: false,           // navegação em andamento (watchPosition ligado)
+    chegou: false,
+    seguindo: true,         // modo "follow cam"
+    vozAtiva: false,
+    passoAtivo: true,       // instruções curva a curva
+    watchId: null,
+    posicao: null,          // última posição normalizada
+    ultimaGeo: null,        // {lat,lon,ts} da leitura anterior
+    heading: 0,
+    origem: null,
+    destino: null,
+    rota: null,             // objeto devolvido em ultimaRota
+    calc: null,             // cache interno: {coords, cum, total}
+    marcadorPos: null,
+    circuloPrecisao: null,
+    fora: false,
+    recalculou: false,      // no máximo um recálculo manual por rota
+    passoAtual: -1,
+    anunciado200: false
+  };
+  var tokenRota = 0;        // evita corrida entre chamadas assíncronas de iniciarRota
+
+  /* ---------------------------- utilidades -------------------------------- */
+
+  // Distância em metros entre dois pontos {lat, lon}.
+  function haversine(a, b) {
+    var R = 6371000;
+    var dLat = (b.lat - a.lat) * RAD;
+    var dLon = (b.lon - a.lon) * RAD;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  // Rumo (0..360, 0 = norte) de a para b.
+  function bearing(a, b) {
+    var f1 = a.lat * RAD, f2 = b.lat * RAD, dl = (b.lon - a.lon) * RAD;
+    var y = Math.sin(dl) * Math.cos(f2);
+    var x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+    return (Math.atan2(y, x) / RAD + 360) % 360;
+  }
+
+  // Projeta p no segmento a-b (projeção equiretangular local, boa o bastante
+  // para desvios de dezenas/centenas de metros). Devolve {t, dist, ponto}.
+  function projetarSegmento(p, a, b) {
+    var latM = 111320;
+    var lonM = 111320 * Math.cos(p.lat * RAD);
+    if (!isFinite(lonM) || Math.abs(lonM) < 1) lonM = 1;
+    var ax = (a.lon - p.lon) * lonM, ay = (a.lat - p.lat) * latM;
+    var bx = (b.lon - p.lon) * lonM, by = (b.lat - p.lat) * latM;
+    var dx = bx - ax, dy = by - ay;
+    var len2 = dx * dx + dy * dy;
+    var t = len2 > 0 ? -(ax * dx + ay * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    var px = ax + t * dx, py = ay + t * dy;
+    return {
+      t: t,
+      dist: Math.sqrt(px * px + py * py),
+      ponto: { lat: p.lat + py / latM, lon: p.lon + px / lonM }
+    };
+  }
+
+  function fmtDist(m) {
+    if (!isFinite(m) || m < 0) m = 0;
+    if (m < 950) return Math.round(m) + " m";
+    var km = m / 1000;
+    var txt = km < 10 ? km.toFixed(1) : String(Math.round(km));
+    return txt.replace(".", ",") + " km";
+  }
+
+  function fmtHora(ms) {
+    try {
+      return new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    } catch (e) {
+      var d = new Date(ms);
+      return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+  }
+
+  function semMovimento() {
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (e) { return false; }
+  }
+
+  function normalizarLocal(x) {
+    if (!x) return null;
+    var lat = Number(x.lat);
+    var lon = Number(x.lon != null ? x.lon : x.lng);
+    if (!isFinite(lat) || !isFinite(lon)) return null;
+    return { lat: lat, lon: lon, nome: String(x.nome || x.name || "").trim() };
+  }
+
+  function normalizarPos(p) {
+    var c = (p && p.coords) || {};
+    return {
+      lat: Number(c.latitude),
+      lon: Number(c.longitude),
+      accuracy: isFinite(c.accuracy) ? Math.max(0, c.accuracy) : 20,
+      heading: (c.heading != null && isFinite(c.heading)) ? c.heading : null,
+      speed: (c.speed != null && isFinite(c.speed)) ? c.speed : null,
+      ts: Number(p && p.timestamp) || Date.now()
+    };
+  }
+
+  /* ------------------------ texto das instruções ------------------------- */
+
+  // Traduz o modificador do OSRM ("slight left", "sharp right"...) para pt-BR.
+  function direcaoPt(mod) {
+    switch (mod) {
+      case "left": return "à esquerda";
+      case "right": return "à direita";
+      case "slight left": return "levemente à esquerda";
+      case "slight right": return "levemente à direita";
+      case "sharp left": return "acentuadamente à esquerda";
+      case "sharp right": return "acentuadamente à direita";
+      case "uturn": return "fazendo o retorno";
+      case "straight": return "em frente";
+      default: return "";
+    }
+  }
+
+  // Monta a frase pt-BR de uma manobra do OSRM.
+  function textoManobra(m, via) {
+    var tipo = String((m && m.type) || "");
+    var mod = String((m && m.modifier) || "").replace(/_/g, " ");
+    var dir = direcaoPt(mod);
+    var v = String(via || "").trim();
+    var naVia = v ? " na " + v : "";
+    switch (tipo) {
+      case "depart":
+        return v ? "Siga na " + v : "Inicie a navegação";
+      case "arrive":
+        return "Você chegou ao destino";
+      case "turn":
+        if (mod === "uturn") return "Faça o retorno" + naVia;
+        return "Vire " + (dir || "em frente") + naVia;
+      case "end of road":
+        return "No fim da via, vire " + (dir || "em frente") + naVia;
+      case "new name":
+      case "continue":
+        return "Continue " + (dir || "em frente") + naVia;
+      case "merge":
+        return "Entre " + (dir && dir !== "em frente" ? dir : "na via") + naVia;
+      case "fork":
+        return "No entroncamento, mantenha-se " + (dir || "em frente") + naVia;
+      case "on ramp":
+        return "Pegue o acesso" + (dir ? " " + dir : "") + naVia;
+      case "off ramp":
+        return "Saia da via" + (dir ? " " + dir : "") + naVia;
+      case "roundabout":
+      case "rotary": {
+        var saida = Number(m && m.exit);
+        return ("Na rotatória, pegue a " + (saida > 0 ? saida + "ª" : "") + " saída" + naVia)
+          .replace(/\s+/g, " ").trim();
+      }
+      case "roundabout turn":
+        return "Na rotatória, " + (dir || "siga em frente") + naVia;
+      case "exit roundabout":
+      case "exit rotary":
+        return "Saia da rotatória" + naVia;
+      case "uturn":
+        return "Faça o retorno" + naVia;
+      case "notification":
+        return v ? "Atenção" + naVia : "Atenção";
+      case "ferry":
+        return "Pegue a balsa" + naVia;
+      default:
+        return v ? "Siga na " + v : "Siga em frente";
+    }
+  }
+
+  // Normaliza steps do OSRM em objetos simples usados pelo painel/progresso.
+  function normalizarPassos(steps) {
+    return (steps || []).map(function (s, i) {
+      var m = (s && s.maneuver) || {};
+      var local = (Array.isArray(m.location) && m.location.length >= 2)
+        ? { lat: Number(m.location[1]), lon: Number(m.location[0]) }
+        : null;
+      return {
+        indice: i,
+        tipo: m.type || "",
+        modificador: m.modifier || "",
+        instrucao: textoManobra(m, s && s.name),
+        via: String((s && s.name) || "").trim(),
+        local: local,
+        distancia: Number(s && s.distance) || 0,
+        duracao: Number(s && s.duration) || 0,
+        cumInicio: null // preenchido em prepararCalculos()
+      };
+    });
+  }
+
+  // Escolhe o SVG da manobra a partir do tipo/modificador.
+  function tipoIcone(passo) {
+    var t = passo.tipo, m = passo.modificador;
+    if (t === "arrive") return "chegada";
+    if (t === "roundabout" || t === "rotary" || t === "roundabout turn" ||
+        t === "exit roundabout" || t === "exit rotary") return "rotatoria";
+    if (t === "uturn" || m === "uturn") return "retorno";
+    if (m.indexOf("left") >= 0) return m.indexOf("slight") >= 0 ? "esquerda-leve" : "esquerda";
+    if (m.indexOf("right") >= 0) return m.indexOf("slight") >= 0 ? "direita-leve" : "direita";
+    if (t === "depart") return "partida";
+    return "frente";
+  }
+
+  function iconeManobra(tipo) {
+    var st = 'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"';
+    var corpo;
+    switch (tipo) {
+      case "esquerda":
+        corpo = '<path ' + st + ' d="M18 21v-8a4 4 0 0 0-4-4H6"/><path ' + st + ' d="M10 5 6 9l4 4"/>'; break;
+      case "esquerda-leve":
+        corpo = '<path ' + st + ' d="M16 21v-7a3 3 0 0 0-3-3H9"/><path ' + st + ' d="M12 7 8 11l4 4"/>'; break;
+      case "direita":
+        corpo = '<path ' + st + ' d="M6 21v-8a4 4 0 0 1 4-4h8"/><path ' + st + ' d="M14 5l4 4-4 4"/>'; break;
+      case "direita-leve":
+        corpo = '<path ' + st + ' d="M8 21v-7a3 3 0 0 1 3-3h4"/><path ' + st + ' d="M12 7l4 4-4 4"/>'; break;
+      case "retorno":
+        corpo = '<path ' + st + ' d="M7 21V10a5 5 0 0 1 10 0v5"/><path ' + st + ' d="M13 12l4 4 4-4"/>'; break;
+      case "rotatoria":
+        corpo = '<circle ' + st + ' cx="11" cy="13" r="6"/><path ' + st + ' d="M17 13h4"/><path ' + st + ' d="M18 9l4 4-4 4"/>'; break;
+      case "chegada":
+        corpo = '<path ' + st + ' d="M6 21V4"/><path ' + st + ' d="M6 4h11l-2.5 4L17 12H6"/>'; break;
+      case "partida":
+      case "frente":
+      default:
+        corpo = '<path ' + st + ' d="M12 21V5"/><path ' + st + ' d="M6 11l6-7 6 7"/>';
+    }
+    return '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false">' + corpo + '</svg>';
+  }
+
+  /* ------------------------------ painel ---------------------------------- */
+
+  // Garante que o CSS do módulo está no documento (idempotente).
+  function garantirCss() {
+    if (document.getElementById("navgps-estilo")) return;
+    var s = document.createElement("style");
+    s.id = "navgps-estilo";
+    s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  // Garante o L.layerGroup das camadas de navegação.
+  function garantirCamadas() {
+    if (!estado.camadas && estado.mapa && estado.L) {
+      estado.camadas = estado.L.layerGroup().addTo(estado.mapa);
+    }
+    return estado.camadas;
+  }
+
+  function templatePainel() {
+    return '' +
+      '<div class="navgps-topo" role="group" aria-label="Controles da navegação">' +
+        '<button type="button" class="navgps-btn" data-acao="seguir" aria-label="Recentralizar na minha posição" title="Recentralizar">' + SVG_RECENTRAR + '</button>' +
+        '<button type="button" class="navgps-btn" data-acao="seguindo" data-ref="btnSeguindo" aria-pressed="true" aria-label="Desativar modo seguir" title="Modo seguir">' + SVG_FOLLOW + '</button>' +
+        '<button type="button" class="navgps-btn" data-acao="voz" data-ref="btnVoz" aria-pressed="false" aria-label="Ativar aviso por voz" title="Aviso por voz">' + SVG_VOZ_OFF + '</button>' +
+        '<button type="button" class="navgps-btn" data-acao="parar" aria-label="Encerrar navegação" title="Encerrar">' + SVG_FECHAR + '</button>' +
+      '</div>' +
+      '<div class="navgps-aviso" data-ref="aviso" role="status" aria-live="polite" hidden></div>' +
+      '<div class="navgps-fora" data-ref="fora" hidden>' +
+        '<span data-ref="foraTexto">Você está fora da rota.</span>' +
+        '<button type="button" class="navgps-btn-recalcular" data-acao="recalcular">Recalcular</button>' +
+      '</div>' +
+      '<div class="navgps-barra">' +
+        '<div class="navgps-manobra">' +
+          '<span class="navgps-icone" data-ref="icone" aria-hidden="true"></span>' +
+          '<div class="navgps-textos">' +
+            '<strong class="navgps-instrucao" data-ref="instrucao">Navegação ativa</strong>' +
+            '<small class="navgps-instrucao-dist" data-ref="instrucaoDist"></small>' +
+          '</div>' +
+        '</div>' +
+        '<div class="navgps-meta">' +
+          '<div><span data-ref="restante">--</span><small>restantes</small></div>' +
+          '<div><span data-ref="eta">--:--</span><small>chegada</small></div>' +
+          '<div><span data-ref="velocidade">--</span><small>km/h</small></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="navgps-live" data-ref="live" aria-live="polite"></div>';
+  }
+
+  // Cria o painel se necessário e guarda as referências dos elementos.
+  function garantirPainel() {
+    if (estado.painel && estado.painel.isConnected) return estado.painel;
+    var painel = document.createElement("div");
+    painel.className = "navgps-painel";
+    painel.setAttribute("role", "region");
+    painel.setAttribute("aria-label", "Navegação GPS");
+    painel.innerHTML = templatePainel();
+    document.body.appendChild(painel);
+    estado.painel = painel;
+    estado.els = {};
+    Array.prototype.forEach.call(painel.querySelectorAll("[data-ref]"), function (el) {
+      estado.els[el.dataset.ref] = el;
+    });
+    painel.addEventListener("click", aoClicarPainel);
+    return painel;
+  }
+
+  function mostrarAviso(msg, tipo) {
+    var el = estado.els && estado.els.aviso;
+    if (!el) {
+      if (window.console && console.info) console.info("NavegacaoGPS: " + msg);
+      return;
+    }
+    el.hidden = false;
+    el.textContent = msg;
+    el.dataset.tipo = tipo === "info" ? "info" : "erro";
+  }
+
+  function esconderAviso() {
+    var el = estado.els && estado.els.aviso;
+    if (el) el.hidden = true;
+  }
+
+  function atualizarInstrucao(texto, dist) {
+    if (!estado.els.instrucao) return;
+    estado.els.instrucao.textContent = texto;
+    estado.els.instrucaoDist.textContent = dist || "";
+  }
+
+  function atualizarBotaoSeguir() {
+    var b = estado.els && estado.els.btnSeguindo;
+    if (!b) return;
+    b.setAttribute("aria-pressed", String(estado.seguindo));
+    b.setAttribute("aria-label", estado.seguindo ? "Desativar modo seguir" : "Ativar modo seguir");
+    b.title = estado.seguindo ? "Desativar modo seguir" : "Ativar modo seguir";
+  }
+
+  function atualizarBotaoVoz() {
+    var b = estado.els && estado.els.btnVoz;
+    if (!b) return;
+    b.setAttribute("aria-pressed", String(estado.vozAtiva));
+    b.setAttribute("aria-label", estado.vozAtiva ? "Desativar aviso por voz" : "Ativar aviso por voz");
+    b.title = estado.vozAtiva ? "Desativar aviso por voz" : "Aviso por voz";
+    b.innerHTML = estado.vozAtiva ? SVG_VOZ_ON : SVG_VOZ_OFF;
+  }
+
+  function mostrarForaDaRota() {
+    var caixa = estado.els.fora;
+    if (!caixa) return;
+    caixa.hidden = false;
+    var btn = caixa.querySelector('[data-acao="recalcular"]');
+    if (estado.recalculou) {
+      estado.els.foraTexto.textContent = "Você continua fora da rota. Encerre e inicie a navegação de novo.";
+      if (btn) btn.hidden = true;
+    } else {
+      estado.els.foraTexto.textContent = "Você está fora da rota.";
+      if (btn) btn.hidden = false;
+    }
+  }
+
+  function esconderForaDaRota() {
+    if (estado.els.fora) estado.els.fora.hidden = true;
+  }
+
+  // Delegação de clique dos controles do painel.
+  function aoClicarPainel(ev) {
+    var btn = ev.target.closest ? ev.target.closest("[data-acao]") : null;
+    if (!btn) return;
+    var acao = btn.dataset.acao;
+    if (acao === "parar") parar();
+    else if (acao === "seguir") seguir();
+    else if (acao === "seguindo") alternarSeguir();
+    else if (acao === "voz") alternarVoz();
+    else if (acao === "recalcular") recalcular();
+  }
+
+  /* --------------------------- câmera e marcador -------------------------- */
+
+  // Recentraliza o mapa; animação desligada se o usuário prefere menos movimento.
+  function centralizar(pos, animar) {
+    if (!estado.mapa) return;
+    var zoom = Math.max(estado.mapa.getZoom() || 0, 16);
+    var anim = !!animar && !semMovimento();
+    try {
+      if (anim && estado.mapa.getCenter && estado.mapa.getCenter().distanceTo &&
+          estado.mapa.getCenter().distanceTo([pos.lat, pos.lon]) > 20) {
+        estado.mapa.setView([pos.lat, pos.lon], zoom, { animate: true });
+      } else {
+        estado.mapa.setView([pos.lat, pos.lon], zoom, { animate: false });
+      }
+    } catch (e) { /* mapa destruído? apenas ignora */ }
+  }
+
+  // Desenha/atualiza a seta de posição e o círculo de precisão.
+  function desenharPosicao(pos, heading) {
+    if (!estado.L || !estado.camadas) return;
+    if (!estado.marcadorPos) {
+      var icone = estado.L.divIcon({
+        className: "navgps-pos-icone",
+        html: '<div class="navgps-seta-rot">' + SVG_SETA + '</div>',
+        iconSize: [44, 44],
+        iconAnchor: [22, 22]
+      });
+      estado.marcadorPos = estado.L.marker([pos.lat, pos.lon], {
+        icon: icone, keyboard: false, interactive: false, zIndexOffset: 1000
+      }).addTo(estado.camadas);
+      estado.circuloPrecisao = estado.L.circle([pos.lat, pos.lon], {
+        radius: Math.max(5, pos.accuracy || 10),
+        color: "#ff8c1a", weight: 1, opacity: 0.5,
+        fillColor: "#ff8c1a", fillOpacity: 0.12, interactive: false
+      }).addTo(estado.camadas);
+    } else {
+      estado.marcadorPos.setLatLng([pos.lat, pos.lon]);
+      estado.circuloPrecisao.setLatLng([pos.lat, pos.lon]).setRadius(Math.max(5, pos.accuracy || 10));
+    }
+    var el = estado.marcadorPos.getElement && estado.marcadorPos.getElement();
+    var rot = el && el.querySelector ? el.querySelector(".navgps-seta-rot") : null;
+    if (rot) rot.style.transform = "rotate(" + (heading || 0) + "deg)";
+  }
+
+  /* ------------------------------- rota ----------------------------------- */
+
+  // Rota de emergência (sem rede/OSRM): linha reta estimada.
+  function rotaEstimada(origem, dest) {
+    var d = haversine(origem, dest);
+    var dur = d / (50 / 3.6); // ~50 km/h
+    return {
+      geojson: {
+        type: "LineString",
+        coordinates: [[origem.lon, origem.lat], [dest.lon, dest.lat]]
+      },
+      passos: [
+        { indice: 0, tipo: "depart", modificador: "", instrucao: "Siga em direção ao destino", via: "", local: { lat: origem.lat, lon: origem.lon }, distancia: d, duracao: dur, cumInicio: 0 },
+        { indice: 1, tipo: "arrive", modificador: "", instrucao: "Você chegou ao destino", via: dest.nome || "", local: { lat: dest.lat, lon: dest.lon }, distancia: 0, duracao: 0, cumInicio: d }
+      ],
+      distanciaKm: d / 1000,
+      duracaoSeg: dur,
+      estimada: true
+    };
+  }
+
+  // Calcula a geometria acumulada e a posição (em metros) de cada manobra.
+  function prepararCalculos() {
+    var rota = estado.rota;
+    if (!rota) return;
+    var coords = (rota.geojson && rota.geojson.coordinates ? rota.geojson.coordinates : [])
+      .map(function (c) { return { lat: Number(c[1]), lon: Number(c[0]) }; })
+      .filter(function (p) { return isFinite(p.lat) && isFinite(p.lon); });
+    var cum = [0];
+    for (var i = 1; i < coords.length; i++) cum[i] = cum[i - 1] + haversine(coords[i - 1], coords[i]);
+    var total = coords.length ? cum[coords.length - 1] : 0;
+
+    // Como os passos vêm em ordem, busca a partir do último índice casado
+    // (evita O(passos x pontos) em rotas longas).
+    var cursor = 0;
+    rota.passos.forEach(function (p) {
+      if (!p.local || !coords.length) { p.cumInicio = null; return; }
+      var melhor = cursor, melhorD = Infinity;
+      for (var j = cursor; j < coords.length; j++) {
+        var d = haversine(coords[j], p.local);
+        if (d < melhorD) { melhorD = d; melhor = j; }
+        else if (d > melhorD + 300) break; // começou a se afastar
+      }
+      p.cumInicio = cum[melhor];
+      cursor = melhor;
+    });
+    estado.calc = { coords: coords, cum: cum, total: total };
+  }
+
+  // Desenha rota (com contorno), destino e enquadra o mapa.
+  function desenharRota() {
+    var L = estado.L;
+    var camadas = garantirCamadas();
+    var rota = estado.rota;
+    if (!L || !camadas || !rota) return;
+    var coords = (rota.geojson && rota.geojson.coordinates ? rota.geojson.coordinates : [])
+      .map(function (c) { return [c[1], c[0]]; });
+    if (coords.length >= 2) {
+      L.polyline(coords, {
+        color: "#0b0d10", weight: 11, opacity: 0.5, interactive: false,
+        lineCap: "round", lineJoin: "round"
+      }).addTo(camadas);
+      var estilo = {
+        color: rota.estimada ? "#9aa0a6" : "#ff8c1a", weight: 6, opacity: 0.95,
+        interactive: false, lineCap: "round", lineJoin: "round"
+      };
+      if (rota.estimada) estilo.dashArray = "10 10";
+      L.polyline(coords, estilo).addTo(camadas);
+      try {
+        estado.mapa.fitBounds(L.latLngBounds(coords), { padding: [36, 36], maxZoom: 16 });
+      } catch (e) { /* opcional */ }
+    }
+    if (estado.destino) {
+      var icone = L.divIcon({
+        className: "navgps-destino-icone", html: SVG_DESTINO,
+        iconSize: [34, 34], iconAnchor: [17, 32]
+      });
+      L.marker([estado.destino.lat, estado.destino.lon], {
+        icon: icone, keyboard: false, title: estado.destino.nome || "Destino"
+      }).addTo(camadas);
+    }
+  }
+
+  // Índice do próximo passo (manobra) dado o quanto já foi percorrido.
+  function proximoPasso(viajado) {
+    var passos = estado.rota ? estado.rota.passos : [];
+    for (var i = 0; i < passos.length; i++) {
+      var p = passos[i];
+      if (p.tipo === "depart" || p.cumInicio == null) continue;
+      if (p.cumInicio > viajado + 5) return i;
+    }
+    return passos.length - 1;
+  }
+
+  // Projeta a posição na rota: devolve distância percorrida e desvio lateral.
+  function projetarNaRota(pos) {
+    var calc = estado.calc;
+    if (!calc || calc.coords.length < 2) return { viajado: 0, desvio: Infinity };
+    var melhor = { desvio: Infinity, viajado: 0 };
+    for (var i = 1; i < calc.coords.length; i++) {
+      var seg = projetarSegmento(pos, calc.coords[i - 1], calc.coords[i]);
+      if (seg.dist < melhor.desvio) {
+        melhor.desvio = seg.dist;
+        melhor.viajado = calc.cum[i - 1] + seg.t * (calc.cum[i] - calc.cum[i - 1]);
+      }
+    }
+    return melhor;
+  }
+
+  /* ------------------------------ instruções ------------------------------ */
+
+  function atualizarInstrucoes(viajado) {
+    var idx = proximoPasso(viajado);
+    if (idx < 0 || !estado.rota.passos[idx]) return;
+    var p = estado.rota.passos[idx];
+    var dist = p.cumInicio != null ? Math.max(0, p.cumInicio - viajado) : 0;
+    estado.els.icone.innerHTML = iconeManobra(tipoIcone(p));
+    estado.els.instrucao.textContent = p.instrucao;
+    estado.els.instrucaoDist.textContent = dist > 15 ? "em " + fmtDist(dist) : "agora";
+    if (idx !== estado.passoAtual) {
+      estado.passoAtual = idx;
+      estado.anunciado200 = false;
+      estado.els.live.textContent = p.instrucao + (dist > 15 ? " em " + fmtDist(dist) : "");
+      anunciar(p.instrucao);
+    } else if (dist <= 200 && dist > 15 && !estado.anunciado200) {
+      estado.anunciado200 = true;
+      anunciar("Em " + (Math.round(dist / 10) * 10) + " metros, " + p.instrucao);
+    }
+  }
+
+  // Anúncio por voz (speechSynthesis em pt-BR quando disponível).
+  function anunciar(texto) {
+    if (!estado.vozAtiva || !texto) return;
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(texto);
+      u.lang = "pt-BR";
+      u.rate = 1;
+      u.pitch = 1;
+      var vozes = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      var pt = (vozes || []).filter(function (v) { return /^pt/i.test(v.lang); })[0];
+      if (pt) u.voice = pt;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* voz é opcional */ }
+  }
+
+  /* -------------------------------- GPS ----------------------------------- */
+
+  function aoErroGPS(err) {
+    var code = err && err.code;
+    var msg = "Não foi possível obter sua posição.";
+    if (code === 1) msg = "Permissão de localização negada. Ative a localização nas configurações do navegador para navegar ao vivo.";
+    else if (code === 2) msg = "GPS indisponível no momento. Verifique se a localização está ligada.";
+    else if (code === 3) msg = "Tempo esgotado ao buscar sua posição. Tentando de novo…";
+    mostrarAviso(msg, "erro");
+    // Em permissão negada não adianta continuar observando.
+    if (code === 1 && estado.watchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(estado.watchId); } catch (e) { /* ignora */ }
+      estado.watchId = null;
+    }
+  }
+
+  // getCurrentPosition em forma de Promise (resolve null em erro, com aviso).
+  function obterPosicaoAtual() {
+    return new Promise(function (resolve) {
+      if (!navigator.geolocation) {
+        mostrarAviso("GPS não disponível neste navegador.", "erro");
+        resolve(null);
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        function (p) { resolve(normalizarPos(p)); },
+        function (err) { aoErroGPS(err); resolve(null); },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      );
+    });
+  }
+
+  function iniciarWatch() {
+    if (!navigator.geolocation) {
+      mostrarAviso("GPS não disponível neste navegador: a posição não será atualizada. A rota segue desenhada.", "erro");
+      return;
+    }
+    try {
+      estado.watchId = navigator.geolocation.watchPosition(
+        function (p) { aoMover(normalizarPos(p)); },
+        function (err) { aoErroGPS(err); },
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+      );
+    } catch (e) {
+      mostrarAviso("Não foi possível iniciar o GPS: " + (e.message || e), "erro");
+    }
+  }
+
+  // Velocidade em km/h (coords.speed ou derivada das duas últimas leituras).
+  function velocidadeKmh(pos, anterior) {
+    if (pos.speed != null && isFinite(pos.speed) && pos.speed >= 0) return pos.speed * 3.6;
+    if (anterior && anterior.ts && pos.ts > anterior.ts) {
+      var d = haversine(anterior, pos);
+      var dt = (pos.ts - anterior.ts) / 1000;
+      if (dt > 0 && dt < 30 && d >= 2) return (d / dt) * 3.6;
+    }
+    return null;
+  }
+
+  // Heading: usa coords.heading; sem ele, calcula o rumo entre leituras.
+  function calcularHeading(pos, anterior) {
+    if (pos.heading != null && isFinite(pos.heading)) return pos.heading;
+    if (anterior && anterior.ts && pos.ts > anterior.ts) {
+      var d = haversine(anterior, pos);
+      if (d > 3) return bearing(anterior, pos);
+    }
+    return estado.heading || 0;
+  }
+
+  // Chamada a cada posição do watchPosition.
+  function aoMover(pos) {
+    if (!estado.ativo) return;
+    try {
+      var anterior = estado.ultimaGeo;
+      var heading = calcularHeading(pos, anterior);
+      estado.heading = heading;
+      estado.posicao = pos;
+
+      desenharPosicao(pos, heading);
+      if (estado.seguindo) centralizar(pos, true);
+
+      if (estado.calc && estado.rota) {
+        var proj = projetarNaRota(pos);
+        var total = estado.calc.total || 0;
+        var viajado = Math.max(0, Math.min(proj.viajado || 0, total));
+        var restante = Math.max(0, total - viajado);
+        var fracao = total > 0 ? restante / total : 0;
+        var durRestante = (estado.rota.duracaoSeg || 0) * fracao;
+
+        estado.els.restante.textContent = fmtDist(restante);
+        estado.els.eta.textContent = fmtHora(Date.now() + durRestante * 1000);
+        var kmh = velocidadeKmh(pos, anterior);
+        estado.els.velocidade.textContent = kmh == null ? "—" : String(Math.round(kmh));
+
+        // Fora da rota: tolera a imprecisão do GPS, com piso de ~100 m.
+        var limite = Math.max(100, pos.accuracy || 0);
+        var foraAgora = proj.desvio > limite;
+        if (foraAgora && !estado.fora) { estado.fora = true; mostrarForaDaRota(); }
+        else if (!foraAgora && estado.fora) { estado.fora = false; esconderForaDaRota(); }
+
+        if (restante <= 20) { chegou(); return; }
+
+        if (estado.passoAtivo) {
+          atualizarInstrucoes(viajado);
+        } else {
+          estado.els.icone.innerHTML = iconeManobra("frente");
+          estado.els.instrucao.textContent = "Navegação ativa";
+          estado.els.instrucaoDist.textContent = "";
+        }
+      }
+      estado.ultimaGeo = { lat: pos.lat, lon: pos.lon, ts: pos.ts || Date.now() };
+    } catch (e) {
+      // Nunca deixa um erro de renderização quebrar o app.
+      if (window.console && console.warn) console.warn("NavegacaoGPS: falha ao processar a posição", e);
+    }
+  }
+
+  // Chegada ao destino: encerra o watch e mostra o estado final no painel.
+  function chegou() {
+    if (estado.chegou) return;
+    estado.chegou = true;
+    estado.ativo = false;
+    if (estado.watchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(estado.watchId); } catch (e) { /* ignora */ }
+    }
+    estado.watchId = null;
+    estado.els.icone.innerHTML = iconeManobra("chegada");
+    estado.els.instrucao.textContent = "Você chegou ao destino";
+    estado.els.instrucaoDist.textContent = "";
+    estado.els.restante.textContent = "0 m";
+    estado.els.eta.textContent = fmtHora(Date.now());
+    estado.els.live.textContent = "Você chegou ao destino.";
+    anunciar("Você chegou ao destino.");
+    mostrarAviso("Chegada ao destino. Toque em ✕ para encerrar.", "info");
+    esconderForaDaRota();
+  }
+
+  /* ---------------------------- ações públicas ---------------------------- */
+
+  function limparRota() {
+    if (estado.watchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(estado.watchId); } catch (e) { /* ignora */ }
+    }
+    estado.watchId = null;
+    if (estado.camadas) { try { estado.camadas.clearLayers(); } catch (e) { /* ignora */ } }
+    estado.marcadorPos = null;
+    estado.circuloPrecisao = null;
+    estado.ativo = false;
+    estado.chegou = false;
+    estado.posicao = null;
+    estado.ultimaGeo = null;
+    estado.heading = 0;
+    estado.calc = null;
+    estado.fora = false;
+    estado.recalculou = false;
+    estado.passoAtual = -1;
+    estado.anunciado200 = false;
+    esconderAviso();
+    esconderForaDaRota();
+  }
+
+  function parar() {
+    tokenRota++;
+    if (estado.watchId != null && navigator.geolocation) {
+      try { navigator.geolocation.clearWatch(estado.watchId); } catch (e) { /* ignora */ }
+    }
+    estado.watchId = null;
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* ignora */ }
+    }
+    if (estado.camadas && estado.mapa) {
+      try { estado.mapa.removeLayer(estado.camadas); } catch (e) { /* ignora */ }
+    }
+    estado.camadas = null;
+    if (estado.painel && estado.painel.parentNode) estado.painel.parentNode.removeChild(estado.painel);
+    estado.painel = null;
+    estado.els = {};
+    estado.ativo = false;
+    estado.chegou = false;
+    estado.posicao = null;
+    estado.ultimaGeo = null;
+    estado.heading = 0;
+    estado.calc = null;
+    estado.fora = false;
+    estado.recalculou = false;
+    estado.passoAtual = -1;
+    estado.anunciado200 = false;
+    estado.destino = null;
+    estado.origem = null;
+    // estado.rota é mantido de propósito para consulta em ultimaRota.
+  }
+
+  function estaAtivo() {
+    return estado.ativo;
+  }
+
+  function alternarSeguir() {
+    estado.seguindo = !estado.seguindo;
+    atualizarBotaoSeguir();
+    if (estado.seguindo && estado.posicao) centralizar(estado.posicao, true);
+  }
+
+  function seguir() {
+    if (!estado.posicao) {
+      mostrarAviso("Ainda sem posição do GPS para recentralizar.", "info");
+      return false;
+    }
+    estado.seguindo = true;
+    atualizarBotaoSeguir();
+    centralizar(estado.posicao, true);
+    return true;
+  }
+
+  function alternarVoz() {
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      mostrarAviso("Aviso por voz não é suportado neste navegador.", "info");
+      return false;
+    }
+    estado.vozAtiva = !estado.vozAtiva;
+    atualizarBotaoVoz();
+    if (estado.vozAtiva) {
+      var p = estado.rota && estado.rota.passos[estado.passoAtual];
+      anunciar(p ? p.instrucao : "Aviso por voz ativado.");
+    } else {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* ignora */ }
+    }
+    return estado.vozAtiva;
+  }
+
+  // Recalcula manualmente uma única vez, partindo da posição atual.
+  function recalcular() {
+    if (!estado.destino || !estado.posicao) return;
+    var pos = estado.posicao;
+    iniciarRota(estado.destino, {
+      origem: { lat: pos.lat, lon: pos.lon },
+      passo: estado.passoAtivo,
+      _recalculado: true // interno: evita oferecer recálculo em loop
+    });
+  }
+
+  // Ao arrastar o mapa, o modo seguir é desligado (comportamento estilo Waze).
+  function aoArrastarMapa() {
+    if (!estado.ativo || !estado.seguindo) return;
+    estado.seguindo = false;
+    atualizarBotaoSeguir();
+  }
+
+  /* ----------------------------- API pública ------------------------------ */
+
+  // instalar(mapa, L): prepara camadas, painel (oculto) e CSS.
+  function instalar(mapa, L) {
+    if (!mapa || !L) {
+      throw new Error("NavegacaoGPS.instalar(mapa, L): instância do mapa e namespace Leaflet são obrigatórios.");
+    }
+    if (estado.instalado && estado.mapa === mapa) return API;
+    if (estado.instalado && estado.mapa && estado.mapa !== mapa) {
+      // Reinstalação em outro mapa: solta a referência antiga (sem mexer no mapa antigo).
+      estado.camadas = null;
+      estado.painel = null;
+      estado.els = {};
+    }
+    estado.mapa = mapa;
+    estado.L = L;
+    estado.instalado = true;
+    garantirCss();
+    garantirCamadas();
+    garantirPainel();
+    estado.painel.hidden = true;
+    mapa.on("dragstart", aoArrastarMapa);
+    atualizarBotaoSeguir();
+    atualizarBotaoVoz();
+    return API;
+  }
+
+  // iniciarRota(destino, opcoes): busca no OSRM, desenha e liga o GPS ao vivo.
+  async function iniciarRota(destino, opcoes) {
+    opcoes = opcoes || {};
+    if (!estado.instalado) {
+      throw new Error("NavegacaoGPS.instalar(mapa, L) deve ser chamado antes de iniciarRota().");
+    }
+    var meuToken = ++tokenRota;
+    garantirCss();
+    garantirCamadas();
+    garantirPainel();
+    estado.painel.hidden = false;
+
+    var dest = normalizarLocal(destino);
+    if (!dest) {
+      mostrarAviso("Destino inválido: informe { lat, lon, nome } com coordenadas numéricas.", "erro");
+      return false;
+    }
+
+    limparRota();
+    if (meuToken !== tokenRota) return false;
+    estado.destino = dest;
+    estado.passoAtivo = opcoes.passo !== false;
+    estado.recalculou = !!opcoes._recalculado;
+
+    // Origem: a informada ou a posição atual do GPS.
+    var origem = normalizarLocal(opcoes.origem);
+    if (!origem) {
+      atualizarInstrucao("Obtendo sua localização…", "");
+      estado.els.icone.innerHTML = iconeManobra("partida");
+      var posAtual = await obterPosicaoAtual();
+      if (meuToken !== tokenRota) return false;
+      if (!posAtual) return false; // aviso já exibido em aoErroGPS
+      origem = { lat: posAtual.lat, lon: posAtual.lon, nome: "" };
+    }
+    estado.origem = origem;
+
+    mostrarAviso("Buscando a rota…", "info");
+    var dados = null;
+    var falha = "";
+    try {
+      var url = "https://router.project-osrm.org/route/v1/driving/" +
+        origem.lon + "," + origem.lat + ";" + dest.lon + "," + dest.lat +
+        "?overview=full&geometries=geojson&steps=true&alternatives=false";
+      var resp = await fetch(url);
+      if (!resp.ok) throw new Error("O servidor de rotas respondeu " + resp.status + ".");
+      var json = await resp.json();
+      var r = json && json.routes && json.routes[0];
+      if (!r || !r.geometry) throw new Error("Rota não encontrada para esse destino.");
+      dados = r;
+    } catch (e) {
+      // TypeError costuma ser falta de rede; outros erros, OSRM indisponível.
+      falha = (e && e.name === "TypeError") ? "sem-rede" : "falha-rota";
+    }
+    if (meuToken !== tokenRota) return false;
+
+    if (dados) {
+      var passos = normalizarPassos(dados.legs && dados.legs[0] ? dados.legs[0].steps : []);
+      estado.rota = {
+        geojson: dados.geometry,
+        passos: passos,
+        distanciaKm: (dados.distance || 0) / 1000,
+        duracaoSeg: dados.duration || 0,
+        estimada: false
+      };
+      esconderAviso();
+    } else {
+      estado.rota = rotaEstimada(origem, dest);
+      mostrarAviso(
+        falha === "sem-rede"
+          ? "Sem internet: a navegação detalhada exige conexão. Mostrando uma linha reta estimada até o destino."
+          : "Não foi possível obter a rota do servidor (OSRM). Mostrando uma linha reta estimada.",
+        falha === "sem-rede" ? "erro" : "info"
+      );
+    }
+
+    prepararCalculos();
+    desenharRota();
+
+    estado.ativo = true;
+    estado.seguindo = true;
+    atualizarBotaoSeguir();
+    atualizarBotaoVoz();
+    estado.els.restante.textContent = fmtDist(estado.calc.total);
+    estado.els.eta.textContent = fmtHora(Date.now() + (estado.rota.duracaoSeg || 0) * 1000);
+    estado.els.velocidade.textContent = "—";
+    iniciarWatch();
+    if (estado.passoAtivo) {
+      atualizarInstrucoes(0);
+    } else {
+      estado.els.icone.innerHTML = iconeManobra("frente");
+      estado.els.instrucao.textContent = "Navegação ativa";
+      estado.els.instrucaoDist.textContent = "";
+    }
+    return true;
+  }
+
+  /* -------------------------------- export -------------------------------- */
+
+  var API = {
+    instalar: instalar,
+    iniciarRota: iniciarRota,
+    parar: parar,
+    estaAtivo: estaAtivo,
+    seguir: seguir,
+    alternarVoz: alternarVoz
+  };
+  // ultimaRota sempre reflete a última rota preparada (ou null).
+  Object.defineProperty(API, "ultimaRota", {
+    get: function () { return estado.rota || null; },
+    enumerable: true
+  });
+
+  window.NavegacaoGPS = API;
+})();
+
+</script>
+<script>
+
 "use strict";
 /* ============ Dados ANP reais: semana de 13 a 19/12/2026 (seed do IndexedDB) ============ */
 const PBE_SEED = [{"marca": "Exemplo", "modelo": "Compacto 1.0 flex", "ano": 2024, "gasolina": 12.8, "etanol": 8.9}, {"marca": "Exemplo", "modelo": "Hatch 1.6 flex", "ano": 2024, "gasolina": 11.8, "etanol": 8.2}, {"marca": "Exemplo", "modelo": "Sedã médio 2.0 flex", "ano": 2023, "gasolina": 10.9, "etanol": 7.5}, {"marca": "Exemplo", "modelo": "SUV compacto 1.3 turbo flex", "ano": 2024, "gasolina": 11.2, "etanol": 8.0}, {"marca": "Exemplo", "modelo": "SUV médio 2.0 flex", "ano": 2023, "gasolina": 10.1, "etanol": 7.1}, {"marca": "Exemplo", "modelo": "Picape compacta 1.3 flex", "ano": 2024, "gasolina": 11.4, "etanol": 7.9}, {"marca": "Exemplo", "modelo": "Picape média 2.0 flex", "ano": 2023, "gasolina": 9.6, "etanol": 6.6}, {"marca": "Exemplo", "modelo": "Utilitário 1.4 flex", "ano": 2022, "gasolina": 11.1, "etanol": 7.8}];
@@ -2005,6 +4140,19 @@ for (const m of MODELOS_BRUTO){
   for (let ano = m.ano; ano >= Math.max(2015, m.ano-3); ano--){
     const rotulo = `${m.marca} ${m.modelo} (${ano})`;
     MODELOS.push({...m, ano, gasolina, etanol, rotulo, chave: rotulo});
+  }
+}
+const chavesModelos = new Set(MODELOS.map(m=>m.chave));
+if (Array.isArray(window.CATALOGO_ESTENDIDO)){
+  for (const m of window.CATALOGO_ESTENDIDO){
+    const gasolina = (m.gc>0 && m.ge>0) ? Math.round((m.gc*0.55 + m.ge*0.45)*10)/10 : (m.gc || m.ge || 0);
+    const etanol = (m.ec>0 && m.ee>0) ? Math.round((m.ec*0.55 + m.ee*0.45)*10)/10 : null;
+    for (let ano = m.ano; ano >= Math.max(2015, m.ano-3); ano--){
+      const rotulo = `${m.marca} ${m.modelo} (${ano})`;
+      if (chavesModelos.has(rotulo)) continue;
+      chavesModelos.add(rotulo);
+      MODELOS.push({...m, ano, gasolina, etanol, rotulo, chave: rotulo});
+    }
   }
 }
 MODELOS.sort((a,b)=> (a.marca+a.modelo).localeCompare(b.marca+b.modelo) || b.ano-a.ano);
@@ -2453,15 +4601,27 @@ function consumoCalc(){
   if (fonte === "catalogo"){
     const m = obterModeloCascade("calc");
     if (!m) throw new Error("Selecione a marca, o modelo e o ano do veículo.");
+    if (m.etanol == null) throw new Error("Este modelo é só gasolina. Escolha um modelo flex ou informe o consumo manualmente.");
     return {kmGas:m.gasolina, kmEta:m.etanol, nome:m.rotulo, origem:"base"};
   }
   return {kmGas:parseNum($("#calc-kmg").value), kmEta:parseNum($("#calc-kme").value), nome:$("#calc-modelo-livre").value.trim()||"Veículo informado", origem:"manual"};
+}
+function specsModelo(m){
+  return [m.motor, m.potenciaCv ? `${m.potenciaCv} cv` : "", m.cambio, m.categoria].filter(Boolean).join(" · ");
+}
+function textoModelo(m, opts={}){
+  if (!m) return "";
+  const specs = specsModelo(m);
+  let consumo;
+  if (m.etanol == null) consumo = (opts.viagem && m.tipo === "diesel") ? "só gasolina/diesel" : "só gasolina";
+  else consumo = `gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L` + (opts.limite ? ` · limite ${num(m.etanol/m.gasolina)}` : "");
+  return `<b style="color:#fff">${escapeHtml(m.rotulo)}</b>${specs ? ` · ${escapeHtml(specs)}` : ""} · ${consumo}`;
 }
 function atualizarPreviewCalc(){
   const m = obterModeloCascade("calc");
   const p = $("#calc-modelo-preview");
   if (!p) return;
-  if (m){ p.hidden=false; p.innerHTML = `<b style="color:#fff">${escapeHtml(m.rotulo)}</b> · gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L · limite ${num(m.etanol/m.gasolina)}`; }
+  if (m){ p.hidden=false; p.innerHTML = textoModelo(m, {limite:true}); }
   else p.hidden = true;
 }
 function atualizarBlocosCalc(){
@@ -2654,7 +4814,7 @@ function atualizarFormVeiculo(){
 function atualizarPreviaModelo(){
   const m = obterModeloCascade("vf");
   const p = $("#vf-previa");
-  if (m){ p.hidden=false; p.innerHTML = `<b style="color:#fff">${escapeHtml(m.rotulo)}</b> · gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L · limite ${num(m.etanol/m.gasolina)}`; }
+  if (m){ p.hidden=false; p.innerHTML = textoModelo(m, {limite:true}); }
   else p.hidden = true;
 }
 function abrirFormVeiculo(id){
@@ -2690,6 +4850,7 @@ async function salvarVeiculo(ev){
     if (origem==="base"){
       const m = obterModeloCascade("vf");
       if (!m) throw new Error("Selecione a marca, o modelo e o ano do veículo ou informe o consumo manualmente.");
+      if (m.etanol == null) throw new Error("Este modelo é só gasolina. Escolha um modelo flex ou cadastre o veículo manualmente.");
       kmGas=m.gasolina; kmEta=m.etanol; modeloRef=m.chave;
     } else {
       const gc=parseNum($("#vf-gc").value), ge=parseNum($("#vf-ge").value), ec=parseNum($("#vf-ec").value), ee=parseNum($("#vf-ee").value);
@@ -2840,16 +5001,16 @@ function haversineKm(a, b){
 }
 async function calcularRota(a, b){
   try{
-    const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false&steps=false`);
+    const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=false`);
     if (!resp.ok) throw new Error("Rota indisponível");
     const json = await resp.json();
     const rota = json?.routes?.[0];
     if (!rota) throw new Error("Rota não encontrada");
-    return {distKm: rota.distance/1000, durSec: rota.duration, fonte:"Rota rodoviária (OSRM)"};
+    return {distKm: rota.distance/1000, durSec: rota.duration, fonte:"Rota rodoviária (OSRM)", geojson: rota.geometry};
   }catch(e){
     const distKm = haversineKm(a,b)*1.3;
     toast("Não foi possível calcular a rota. Exibindo linha reta como estimativa.", "info");
-    return {distKm, durSec: distKm/80*3600, fonte:"Estimativa por linha reta corrigida (sem rota online)"};
+    return {distKm, durSec: distKm/80*3600, fonte:"Estimativa por linha reta corrigida (sem rota online)", geojson: null};
   }
 }
 function formatarDuracao(seg){
@@ -2868,7 +5029,7 @@ function atualizarPreviewViagem(){
   const m = obterModeloCascade("viagem");
   const p = $("#viagem-modelo-preview");
   if (!p) return;
-  if (m){ p.hidden=false; p.innerHTML = `<b style="color:#fff">${escapeHtml(m.rotulo)}</b> · gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L`; }
+  if (m){ p.hidden=false; p.innerHTML = textoModelo(m, {viagem:true}); }
   else p.hidden = true;
 }
 function atualizarBlocosViagem(){
@@ -2929,6 +5090,9 @@ async function submeterViagem(ev){
     const [a, b] = await Promise.all([resolverLocal(origemTxt, "origem"), resolverLocal(destinoTxt, "destino")]);
     if (haversineKm(a,b) < 1) throw new Error("Origem e destino parecem ser o mesmo lugar.");
     const rota = await calcularRota(a,b);
+    inicializarMapaViagem();
+    if (window.MapaMelhorias && rota.geojson && mapaViagem) MapaMelhorias.mostrarRota(mapaViagem, rota.geojson, {enquadrar:true});
+    else if (window.MapaMelhorias && mapaViagem) MapaMelhorias.limparRota(mapaViagem);
     const margem = parseNum($("#viagem-margem").value)||0;
     const fator = 1 + margem/100;
     const litrosGas = rota.distKm/consumo.kmGas, litrosEta = consumo.kmEta? rota.distKm/consumo.kmEta : null;
@@ -2963,8 +5127,24 @@ async function submeterViagem(ev){
       </div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:16px">
         <button class="btn imp" type="button" id="btn-salvar-viagem">Salvar viagem no histórico</button>
+        <button class="btn imp" type="button" id="btn-navegar-viagem">Navegar com GPS</button>
         <a href="#calcular" style="font-weight:700;color:var(--imp);padding:12px 6px">Comparar etanol e gasolina</a>
       </div>`;
+    const btnNav = $("#btn-navegar-viagem");
+    if (btnNav) btnNav.addEventListener("click", async ()=>{
+      const status = $("#viagem-status");
+      try{
+        inicializarMapaViagem();
+        if (!window.NavegacaoGPS || !mapaViagem) throw new Error("Navegação indisponível neste navegador.");
+        let dest = locaisSelecionados.destino;
+        if (!dest || dest.lat == null) dest = await resolverLocal($("#viagem-destino").value.trim(), "destino");
+        if (!dest || dest.lat == null) throw new Error("Defina o destino no mapa ou escolha uma sugestão.");
+        status.textContent = "Iniciando navegação…";
+        await NavegacaoGPS.iniciarRota({lat:dest.lat, lon:dest.lon, nome:dest.nome || "Destino"});
+        status.textContent = "Navegação ativa. O painel do GPS aparece sobre o mapa.";
+        document.getElementById("viagem-mapa")?.scrollIntoView({behavior:"smooth", block:"center"});
+      }catch(e){ status.textContent = e.message || "Não foi possível iniciar a navegação."; }
+    });
     status.textContent = "Viagem calculada.";
     $("#viagem-resultado").scrollIntoView({behavior:"smooth", block:"start"});
   }catch(e){
@@ -2981,6 +5161,7 @@ function definirLocalViagem(campo, local){
   if (campo === "origem") preencherPrecosViagem();
   atualizarResumoViagem();
   atualizarMarcadoresMapa();
+  if (window.MapaMelhorias && mapaViagem) MapaMelhorias.limparRota(mapaViagem);
 }
 async function enderecoReverso(lat, lon){
   const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=pt`);
@@ -3087,6 +5268,8 @@ function inicializarMapaViagem(){
   const camada = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:"OpenStreetMap"});
   camada.on("tileerror", ()=>{ const a=$("#viagem-mapa-aviso"); if (a){ a.hidden=false; a.textContent="Sem internet, o mapa de fundo não carrega. Você ainda pode usar a digitação ou o GPS."; } });
   camada.addTo(mapaViagem);
+  if (window.MapaMelhorias) MapaMelhorias.instalar(mapaViagem, L);
+  if (window.NavegacaoGPS) NavegacaoGPS.instalar(mapaViagem, L);
   mapaViagem.on("click", async ev=>{
     const {lat, lng} = ev.latlng;
     const campo = viagemAlvoAtivo;
@@ -3611,6 +5794,7 @@ async function init(){
   mostrarTela();
 }
 document.addEventListener("DOMContentLoaded", init);
+
 </script>
 <script>/* Combustível+ — acessibilidade sem dependências.
    Carregado depois de app.js. Não mexe no roteador por hash. */

@@ -72,6 +72,19 @@ for (const m of MODELOS_BRUTO){
     MODELOS.push({...m, ano, gasolina, etanol, rotulo, chave: rotulo});
   }
 }
+const chavesModelos = new Set(MODELOS.map(m=>m.chave));
+if (Array.isArray(window.CATALOGO_ESTENDIDO)){
+  for (const m of window.CATALOGO_ESTENDIDO){
+    const gasolina = (m.gc>0 && m.ge>0) ? Math.round((m.gc*0.55 + m.ge*0.45)*10)/10 : (m.gc || m.ge || 0);
+    const etanol = (m.ec>0 && m.ee>0) ? Math.round((m.ec*0.55 + m.ee*0.45)*10)/10 : null;
+    for (let ano = m.ano; ano >= Math.max(2015, m.ano-3); ano--){
+      const rotulo = `${m.marca} ${m.modelo} (${ano})`;
+      if (chavesModelos.has(rotulo)) continue;
+      chavesModelos.add(rotulo);
+      MODELOS.push({...m, ano, gasolina, etanol, rotulo, chave: rotulo});
+    }
+  }
+}
 MODELOS.sort((a,b)=> (a.marca+a.modelo).localeCompare(b.marca+b.modelo) || b.ano-a.ano);
 function modeloPorChave(chave){ return MODELOS.find(m=>m.chave===chave) || null; }
 function obterModeloCascade(prefixo){
@@ -518,15 +531,27 @@ function consumoCalc(){
   if (fonte === "catalogo"){
     const m = obterModeloCascade("calc");
     if (!m) throw new Error("Selecione a marca, o modelo e o ano do veículo.");
+    if (m.etanol == null) throw new Error("Este modelo é só gasolina. Escolha um modelo flex ou informe o consumo manualmente.");
     return {kmGas:m.gasolina, kmEta:m.etanol, nome:m.rotulo, origem:"base"};
   }
   return {kmGas:parseNum($("#calc-kmg").value), kmEta:parseNum($("#calc-kme").value), nome:$("#calc-modelo-livre").value.trim()||"Veículo informado", origem:"manual"};
+}
+function specsModelo(m){
+  return [m.motor, m.potenciaCv ? `${m.potenciaCv} cv` : "", m.cambio, m.categoria].filter(Boolean).join(" · ");
+}
+function textoModelo(m, opts={}){
+  if (!m) return "";
+  const specs = specsModelo(m);
+  let consumo;
+  if (m.etanol == null) consumo = (opts.viagem && m.tipo === "diesel") ? "só gasolina/diesel" : "só gasolina";
+  else consumo = `gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L` + (opts.limite ? ` · limite ${num(m.etanol/m.gasolina)}` : "");
+  return `<b style="color:#fff">${escapeHtml(m.rotulo)}</b>${specs ? ` · ${escapeHtml(specs)}` : ""} · ${consumo}`;
 }
 function atualizarPreviewCalc(){
   const m = obterModeloCascade("calc");
   const p = $("#calc-modelo-preview");
   if (!p) return;
-  if (m){ p.hidden=false; p.innerHTML = `<b style="color:#fff">${escapeHtml(m.rotulo)}</b> · gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L · limite ${num(m.etanol/m.gasolina)}`; }
+  if (m){ p.hidden=false; p.innerHTML = textoModelo(m, {limite:true}); }
   else p.hidden = true;
 }
 function atualizarBlocosCalc(){
@@ -719,7 +744,7 @@ function atualizarFormVeiculo(){
 function atualizarPreviaModelo(){
   const m = obterModeloCascade("vf");
   const p = $("#vf-previa");
-  if (m){ p.hidden=false; p.innerHTML = `<b style="color:#fff">${escapeHtml(m.rotulo)}</b> · gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L · limite ${num(m.etanol/m.gasolina)}`; }
+  if (m){ p.hidden=false; p.innerHTML = textoModelo(m, {limite:true}); }
   else p.hidden = true;
 }
 function abrirFormVeiculo(id){
@@ -755,6 +780,7 @@ async function salvarVeiculo(ev){
     if (origem==="base"){
       const m = obterModeloCascade("vf");
       if (!m) throw new Error("Selecione a marca, o modelo e o ano do veículo ou informe o consumo manualmente.");
+      if (m.etanol == null) throw new Error("Este modelo é só gasolina. Escolha um modelo flex ou cadastre o veículo manualmente.");
       kmGas=m.gasolina; kmEta=m.etanol; modeloRef=m.chave;
     } else {
       const gc=parseNum($("#vf-gc").value), ge=parseNum($("#vf-ge").value), ec=parseNum($("#vf-ec").value), ee=parseNum($("#vf-ee").value);
@@ -905,16 +931,16 @@ function haversineKm(a, b){
 }
 async function calcularRota(a, b){
   try{
-    const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false&steps=false`);
+    const resp = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=false`);
     if (!resp.ok) throw new Error("Rota indisponível");
     const json = await resp.json();
     const rota = json?.routes?.[0];
     if (!rota) throw new Error("Rota não encontrada");
-    return {distKm: rota.distance/1000, durSec: rota.duration, fonte:"Rota rodoviária (OSRM)"};
+    return {distKm: rota.distance/1000, durSec: rota.duration, fonte:"Rota rodoviária (OSRM)", geojson: rota.geometry};
   }catch(e){
     const distKm = haversineKm(a,b)*1.3;
     toast("Não foi possível calcular a rota. Exibindo linha reta como estimativa.", "info");
-    return {distKm, durSec: distKm/80*3600, fonte:"Estimativa por linha reta corrigida (sem rota online)"};
+    return {distKm, durSec: distKm/80*3600, fonte:"Estimativa por linha reta corrigida (sem rota online)", geojson: null};
   }
 }
 function formatarDuracao(seg){
@@ -933,7 +959,7 @@ function atualizarPreviewViagem(){
   const m = obterModeloCascade("viagem");
   const p = $("#viagem-modelo-preview");
   if (!p) return;
-  if (m){ p.hidden=false; p.innerHTML = `<b style="color:#fff">${escapeHtml(m.rotulo)}</b> · gasolina ${num(m.gasolina,1)} km/L · etanol ${num(m.etanol,1)} km/L`; }
+  if (m){ p.hidden=false; p.innerHTML = textoModelo(m, {viagem:true}); }
   else p.hidden = true;
 }
 function atualizarBlocosViagem(){
@@ -994,6 +1020,9 @@ async function submeterViagem(ev){
     const [a, b] = await Promise.all([resolverLocal(origemTxt, "origem"), resolverLocal(destinoTxt, "destino")]);
     if (haversineKm(a,b) < 1) throw new Error("Origem e destino parecem ser o mesmo lugar.");
     const rota = await calcularRota(a,b);
+    inicializarMapaViagem();
+    if (window.MapaMelhorias && rota.geojson && mapaViagem) MapaMelhorias.mostrarRota(mapaViagem, rota.geojson, {enquadrar:true});
+    else if (window.MapaMelhorias && mapaViagem) MapaMelhorias.limparRota(mapaViagem);
     const margem = parseNum($("#viagem-margem").value)||0;
     const fator = 1 + margem/100;
     const litrosGas = rota.distKm/consumo.kmGas, litrosEta = consumo.kmEta? rota.distKm/consumo.kmEta : null;
@@ -1028,8 +1057,24 @@ async function submeterViagem(ev){
       </div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:16px">
         <button class="btn imp" type="button" id="btn-salvar-viagem">Salvar viagem no histórico</button>
+        <button class="btn imp" type="button" id="btn-navegar-viagem">Navegar com GPS</button>
         <a href="#calcular" style="font-weight:700;color:var(--imp);padding:12px 6px">Comparar etanol e gasolina</a>
       </div>`;
+    const btnNav = $("#btn-navegar-viagem");
+    if (btnNav) btnNav.addEventListener("click", async ()=>{
+      const status = $("#viagem-status");
+      try{
+        inicializarMapaViagem();
+        if (!window.NavegacaoGPS || !mapaViagem) throw new Error("Navegação indisponível neste navegador.");
+        let dest = locaisSelecionados.destino;
+        if (!dest || dest.lat == null) dest = await resolverLocal($("#viagem-destino").value.trim(), "destino");
+        if (!dest || dest.lat == null) throw new Error("Defina o destino no mapa ou escolha uma sugestão.");
+        status.textContent = "Iniciando navegação…";
+        await NavegacaoGPS.iniciarRota({lat:dest.lat, lon:dest.lon, nome:dest.nome || "Destino"});
+        status.textContent = "Navegação ativa. O painel do GPS aparece sobre o mapa.";
+        document.getElementById("viagem-mapa")?.scrollIntoView({behavior:"smooth", block:"center"});
+      }catch(e){ status.textContent = e.message || "Não foi possível iniciar a navegação."; }
+    });
     status.textContent = "Viagem calculada.";
     $("#viagem-resultado").scrollIntoView({behavior:"smooth", block:"start"});
   }catch(e){
@@ -1046,6 +1091,7 @@ function definirLocalViagem(campo, local){
   if (campo === "origem") preencherPrecosViagem();
   atualizarResumoViagem();
   atualizarMarcadoresMapa();
+  if (window.MapaMelhorias && mapaViagem) MapaMelhorias.limparRota(mapaViagem);
 }
 async function enderecoReverso(lat, lon){
   const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=pt`);
@@ -1152,6 +1198,8 @@ function inicializarMapaViagem(){
   const camada = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:"OpenStreetMap"});
   camada.on("tileerror", ()=>{ const a=$("#viagem-mapa-aviso"); if (a){ a.hidden=false; a.textContent="Sem internet, o mapa de fundo não carrega. Você ainda pode usar a digitação ou o GPS."; } });
   camada.addTo(mapaViagem);
+  if (window.MapaMelhorias) MapaMelhorias.instalar(mapaViagem, L);
+  if (window.NavegacaoGPS) NavegacaoGPS.instalar(mapaViagem, L);
   mapaViagem.on("click", async ev=>{
     const {lat, lng} = ev.latlng;
     const campo = viagemAlvoAtivo;
