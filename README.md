@@ -1,51 +1,79 @@
-# Combustível+ (etanol ou gasolina)
+# Combustível+ — Etanol ou gasolina?
 
-Aplicativo web que indica se compensa abastecer com etanol ou gasolina, com base no seu veículo, nos preços da sua região e na temperatura da cidade.
+Assistente pessoal que compara **etanol** e **gasolina** e diz qual compensa, levando em conta o consumo do seu veículo, os preços da sua região e a temperatura.
 
-## Como usar
+> Apesar do nome, **não é** um sistema de gestão de posto: é um app para o motorista decidir o que abastecer.
 
-1. Abra o arquivo `index.html` em qualquer navegador moderno (Chrome, Edge, Firefox ou Safari).
-2. A página inicial abre direto, sem login.
-3. Escolha sua região (cidade e UF), ou use a localização do aparelho para encontrar a cidade mais próxima.
-4. Clique em **Entrar ou criar conta** para salvar sua garagem, suas consultas e seu perfil.
+## Funcionalidades
 
-## Recursos
+- **Painel** — resumo da última consulta, preços da região, dica do dia e gráfico relação × limite.
+- **Calcular** — local por GPS ou cidade, tipo de veículo (carro/moto/diesel), consumo por garagem, catálogo PBE ou manual, preços e temperatura (com ajuste do etanol pelo frio). Mostra recomendação, economia e preço de equilíbrio.
+- **Garagem** — cadastro de veículos (até 10) com consumo cidade/estrada (média ponderada 55% cidade / 45% estrada) ou consumo médio.
+- **Preços na região** — base local com levantamento ANP da semana de 13 a 19/12/2026 (média, mínimo, máximo por município).
+- **Viagem** — origem/destino com autocomplete, mapa, rota rodoviária, margem de segurança e litros/custo por combustível.
+- **Simulador de economia** — projeção mensal e anual, com gráfico de cruzamento de preços.
+- **Histórico** — busca, filtro, abrir/excluir consultas e exportar CSV.
+- **Perfil e configurações** — edição de dados, backup JSON, exportar CSV e apagar dados.
 
-- **Página inicial:** resumo dos preços da sua região, veículos da garagem e histórico de consultas.
-- **Cálculo:** informe o veículo e os preços e veja qual combustível compensa.
-- **Simulador:** teste cenários de consumo e preço.
-- **Viagem:** calcula rota e custo de combustível com mapa (Leaflet, incluso no arquivo).
-- **Perfil:** edite nome, cidade e distância, finalize a sessão ou apague a conta.
-- **Conta:** menu no canto superior direito com "Meu perfil" e "Finalizar sessão".
-- **Backup:** exporta seus dados em arquivo para guardar ou transferir.
+## Como abrir
 
-## Funciona sem internet?
+Duas opções, **sem instalar nada**:
 
-Sim, com limitações:
+1. **Arquivo único (recomendado):** abra `index-unico.html` com duplo clique. HTML, CSS, JS e fonte já estão embutidos.
+2. **Projeto separado:** abra `index.html` (carrega `css/` e `js/`).
 
-- Os preços da região, os cálculos e a sua conta funcionam offline.
-- A temperatura usa a última leitura salva da cidade, e o app avisa quando o dado é antigo.
-- O mapa e o cálculo de rota precisam de internet.
+Se quiser servir por HTTP (melhora geolocalização e mapas em alguns navegadores):
 
-## Onde ficam os dados
+```bash
+python -m http.server 8080
+# depois acesse http://localhost:8080/
+```
 
-Tudo fica salvo **no próprio navegador**, em IndexedDB:
+Não há `npm install`, build ou bundler.
 
-- Não há servidor: a conta vale só naquele navegador e naquele aparelho.
-- Não existe recuperação de senha. Se você esquecer a senha, a conta precisa ser recriada.
-- Limpar os dados do navegador apaga as contas e o histórico.
+## Estrutura
+
+```
+index-unico.html        versão final autocontida (tudo embutido)
+index.html              versão separada
+css/
+  leaflet.min.css       Leaflet 1.9.4 (embutido)
+  estilos.css           estilos originais
+  design-system.css     tokens, temas claro/escuro e componentes
+  fonts/inter-latin-var.woff2
+js/
+  vendor/leaflet.min.js Leaflet 1.9.4 (embutido)
+  app.js                aplicação
+  a11y.js               skip link, focus trap, reduced motion
+```
+
+## Dados e privacidade
+
+- Os dados ficam **no próprio navegador** via IndexedDB (veículos, histórico, perfil). Se o navegador bloquear o banco, o app avisa e funciona em memória naquela aba.
+- A "conta" é **local e demonstrativa**: a senha é guardada como hash SHA-256 com salt no seu navegador. Não é autenticação de servidor.
+- Os **preços da ANP estão congelados** na semana de 13 a 19/12/2026 e o catálogo PBE tem entradas marcadas como "Exemplo".
+- Internet é opcional e usada apenas para: temperatura (Open-Meteo), endereços (Nominatim/OSM), rota (OSRM) e tiles do mapa. Sem internet, o app usa os preços semeados e estima a distância em linha reta.
+
+## Interface e acessibilidade
+
+- Temas **escuro e claro** (automático pelo sistema ou manual).
+- Identidade visual própria (asfalto/âmbar), tipografia Inter, escala de espaço 4/8 px.
+- Skip link, foco visível, foco preso em diálogos (Escape fecha), `aria-live` em avisos e respeito a `prefers-reduced-motion`.
+- Responsivo até mobile, com navegação inferior em telas pequenas.
+
+## Regras de cálculo
+
+- `fatorFrio(temp)` — abaixo de 20 °C, o rendimento do etanol cai 0,3% por grau, limitado a 30% de perda.
+- `calcular(...)` — custo por km de cada combustível; recomenda o menor; `precoEquilibrio = preçoGasolina × limite`.
+- `projetar(calc, kmMes)` — economia mensal e anual para um dado uso mensal.
+- Consumo médio do veículo = `(cidade × 0,55) + (estrada × 0,45)`, arredondado a 1 casa.
 
 ## Limitações conhecidas
 
-- Os preços de combustível são dados de demonstração (referência ANP), não cotações ao vivo.
-- Não há login entre aparelhos.
-- Os testes automatizados foram feitos no Chromium, com respostas simuladas para as APIs de clima e rota.
+- Sem servidor: não há sincronização entre dispositivos nem login real.
+- Preços e catálogo são dados estáticos embutidos.
+- Nas prévias em iframe sandboxed, formulários e mapas podem ser bloqueados pelo ambiente (não é falha do app).
 
-## Arquivos
+## Licença e créditos
 
-- `index.html`: o aplicativo completo, em um único arquivo.
-- `README.md`: este guia.
-
-## Tecnologias
-
-HTML, CSS e JavaScript puros, sem frameworks. Mapa com Leaflet 1.9.4 (embutido). Clima pela Open-Meteo, rotas pela OSRM e busca de endereços pela Nominatim.
+Código do app: projeto pessoal. Leaflet 1.9.4 (BSD-2-Clause) embutido; dados de preços de referência ANP; mapa © OpenStreetMap contributors.
