@@ -491,6 +491,34 @@ section[id] { scroll-margin-top: 84px; }
 
 .select-status { display: block; margin-top: .2rem; min-height: 1.2em; }
 
+.link-btn {
+  display: inline-block;
+  margin-top: .3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--orange-deep);
+  font-size: .72rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.link-btn:hover { color: var(--orange); }
+
+.field input.field-filter {
+  margin-top: .1rem;
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  padding: .45rem .6rem;
+  font-size: .74rem;
+}
+.field input.field-filter:focus {
+  outline: none;
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px rgba(242, 92, 26, .12);
+}
+
 /* Cadastro manual */
 
 .manual-toggle {

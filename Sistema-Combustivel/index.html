@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
-  <script src="js/main.js" defer></script>
+  <link rel="stylesheet" href="css/style.css?v=2">
+  <script src="js/main.js?v=2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -56,7 +56,7 @@
             <a class="btn btn--ghost" href="#viagem">Planejar viagem</a>
           </div>
           <ul class="hero-stats">
-            <li><strong data-count-veiculos>45</strong><span>veículos na base</span></li>
+            <li><strong data-count-veiculos>45</strong><span>modelos com ficha completa</span></li>
             <li><strong>16</strong><span>cidades com preços</span></li>
             <li><strong>4</strong><span>combustíveis comparados</span></li>
             <li><strong>3</strong><span>tipos de veículo</span></li>
@@ -171,6 +171,7 @@
                 <select id="modelo" name="modelo" required disabled>
                   <option value="">Escolha a marca antes</option>
                 </select>
+                <input class="field-filter" id="filtro-modelo" type="text" placeholder="Filtrar modelos…" aria-label="Filtrar modelos" autocomplete="off" hidden>
               </div>
               <div class="field">
                 <label for="ano">Ano</label>
@@ -187,6 +188,7 @@
             </div>
 
             <p class="hint select-status" id="select-status" role="status" aria-live="polite">Base local de veículos.</p>
+            <button class="link-btn" type="button" id="fipe-retry" hidden>Tentar carregar a FIPE novamente</button>
 
             <div class="spec-panel" id="spec-panel" hidden>
               <div class="spec-head">

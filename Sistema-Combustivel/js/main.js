@@ -296,6 +296,8 @@
   const specTitle = $('#spec-title');
   const specList = $('#spec-list');
   const selectStatus = $('#select-status');
+  const filtroModeloInput = $('#filtro-modelo');
+  const fipeRetry = $('#fipe-retry');
   const precoInputs = {
     gasolina: $('#preco-gasolina'),
     etanol: $('#preco-etanol'),
@@ -452,10 +454,13 @@
     anoSelect.disabled = true;
     limparEstado();
     selectStatus.textContent = mensagem;
+    fipeRetry.hidden = !fipe.indisponivel;
   }
 
   async function carregarMarcas() {
     const seq = ++fipeSeq;
+    filtroModeloInput.hidden = true;
+    filtroModeloInput.value = '';
     marcaSelect.innerHTML = '<option value="">Carregando marcas…</option>';
     marcaSelect.disabled = true;
     modeloSelect.innerHTML = '<option value="">Escolha a marca antes</option>';
@@ -480,6 +485,7 @@
       marcaSelect.innerHTML = '<option value="">Selecione…</option>';
       marcas.forEach((marca) => addOption(marcaSelect, marca.nome, marca.nome));
       marcaSelect.disabled = false;
+      fipeRetry.hidden = true;
       selectStatus.textContent = `Tabela FIPE · ${marcas.length} marcas e todos os modelos do Brasil.`;
     } catch {
       if (seq !== fipeSeq) return;
@@ -616,6 +622,8 @@
 
   marcaSelect.addEventListener('change', async () => {
     const seq = ++fipeSeq;
+    filtroModeloInput.hidden = true;
+    filtroModeloInput.value = '';
     modeloSelect.innerHTML = '<option value="">Carregando modelos…</option>';
     modeloSelect.disabled = true;
     anoSelect.innerHTML = '<option value="">Escolha o modelo antes</option>';
@@ -645,6 +653,8 @@
       modeloSelect.innerHTML = '<option value="">Selecione…</option>';
       dados.modelos.forEach((m) => addOption(modeloSelect, m.codigo, m.nome));
       modeloSelect.disabled = false;
+      filtroModeloInput.hidden = dados.modelos.length <= 30;
+      filtroModeloInput.value = '';
       selectStatus.textContent = `${marcaSelect.value} · ${dados.modelos.length} modelos FIPE.`;
     } catch {
       if (seq !== fipeSeq) return;
@@ -685,6 +695,47 @@
       if (seq !== fipeSeq) return;
       anoSelect.innerHTML = '<option value="">Falha ao carregar os anos</option>';
     }
+  });
+
+  filtroModeloInput.addEventListener('input', () => {
+    if (!fipe.ativo || !fipe.modelos.length) return;
+
+    const termo = normalizarNome(filtroModeloInput.value);
+    const selecionado = modeloSelect.value;
+    const filtrados = termo
+      ? fipe.modelos.filter((m) => normalizarNome(m.nome).includes(termo))
+      : fipe.modelos;
+
+    if (!filtrados.length) {
+      modeloSelect.innerHTML = '<option value="">Nenhum modelo encontrado</option>';
+      modeloSelect.disabled = true;
+      limparEstado();
+      return;
+    }
+
+    modeloSelect.innerHTML = '<option value="">Selecione…</option>';
+    filtrados.forEach((m) => addOption(modeloSelect, m.codigo, m.nome));
+    modeloSelect.disabled = false;
+
+    if (filtrados.some((m) => m.codigo === selecionado)) {
+      modeloSelect.value = selecionado;
+    } else {
+      modeloSelect.value = '';
+      limparEstado();
+    }
+  });
+
+  filtroModeloInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      modeloSelect.focus();
+    }
+  });
+
+  fipeRetry.addEventListener('click', () => {
+    fipe.indisponivel = false;
+    fipeRetry.hidden = true;
+    carregarMarcas();
   });
 
   anoSelect.addEventListener('change', async () => {
@@ -1291,7 +1342,7 @@
     const litros = distancia / kmlEstrada;
     const margem = Number(margemSelect.value) || 0;
     const litrosRecomendados = litros * (1 + margem);
-    const custo = litros * opcao.preco;
+    const custo = litrosRecomendados * opcao.preco;
     const pctTanque = Math.min(100, Math.round((litrosRecomendados / veiculo.tanque) * 100));
     const abastecimentos =
       litrosRecomendados <= veiculo.tanque
@@ -1300,7 +1351,7 @@
 
     const ranking = estado.opcoes
       .map((o) => {
-        const litrosOpcao = distancia / o.kmlEstrada;
+        const litrosOpcao = (distancia / o.kmlEstrada) * (1 + margem);
         return { ...o, litrosOpcao, custoOpcao: litrosOpcao * o.preco };
       })
       .sort((a, b) => a.custoOpcao - b.custoOpcao);
@@ -1327,7 +1378,7 @@
     tankCapacity.textContent = `${veiculo.tanque} L`;
     tankPct.textContent = `${pctTanque}%`;
     tankFill.style.width = `${pctTanque}%`;
-    tripAbastecimentos.textContent = `${abastecimentos} · ${fmtNum(litrosRecomendados)} L com margem de ${Math.round(margem * 100)}%`;
+    tripAbastecimentos.textContent = `${abastecimentos} · ${fmtNum(litrosRecomendados)} L com margem de ${Math.round(margem * 100)}% (${fmtNum(litros)} L sem margem)`;
     tripNote.textContent =
       distancia === 0
         ? 'Origem e destino são iguais: escolha outro endereço para calcular a viagem.'
