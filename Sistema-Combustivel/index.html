@@ -6,15 +6,22 @@
   <title>Combustivel+ · O combustível certo para o seu carro</title>
   <meta name="description" content="Compare etanol, gasolina, diesel e GNV pelo custo real por quilômetro, considerando o seu veículo, a temperatura e os preços da sua cidade. Planeje a viagem e use o GPS.">
   <meta name="theme-color" content="#F2F1EA">
+  <meta property="og:title" content="Combustivel+ · O combustível certo para o seu carro">
+  <meta property="og:description" content="Compare etanol, gasolina, diesel e GNV pelo custo real por quilômetro e planeje a viagem.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta name="twitter:card" content="summary">
+  <script>document.documentElement.classList.add('js'); window.setTimeout(function () { if (!window.__combustivelIniciado) document.documentElement.classList.remove('js'); }, 3000);</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230C3B34'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23F2B705' stroke-width='2'/%3E%3Cpath d='M16 11v5l4 3' stroke='%23F25C1A' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=2">
-  <script src="js/main.js?v=4" defer></script>
+  <link rel="stylesheet" href="css/style.css?v=3">
+  <script src="js/main.js?v=5" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+  <noscript><p class="noscript-aviso">A calculadora, o planejamento de viagem e o GPS precisam de JavaScript. O conteúdo e as explicações continuam disponíveis abaixo.</p></noscript>
 
   <header class="site-header">
     <div class="container header-inner">
@@ -184,6 +191,7 @@
                 <select id="cidade" name="cidade" required>
                   <option value="">Selecione a cidade…</option>
                 </select>
+                <span class="hint">Não achou? Escolha a cidade mais próxima e ajuste os preços.</span>
               </div>
             </div>
 
@@ -204,42 +212,22 @@
             </button>
 
             <div class="manual-fields" id="manual-fields" hidden>
-              <p class="hint">Informe marca, modelo e ano. Tanque e consumo são opcionais: se ficarem em branco, o site estima pela categoria do veículo.</p>
-              <div class="field-grid">
+              <p class="hint">Informe marca, modelo e ano. A ficha técnica é identificada automaticamente na base; se o modelo não existir, estimamos pela categoria do veículo.</p>
+              <div class="field-grid field-grid--manual">
                 <div class="field">
                   <label for="manual-marca">Marca</label>
-                  <input id="manual-marca" type="text" maxlength="24" placeholder="Ex.: Fiat">
+                  <input id="manual-marca" type="text" maxlength="24" placeholder="Ex.: Fiat" autocomplete="off">
                 </div>
                 <div class="field">
                   <label for="manual-modelo">Modelo</label>
-                  <input id="manual-modelo" type="text" maxlength="48" placeholder="Ex.: Argo 1.0 Drive">
+                  <input id="manual-modelo" type="text" maxlength="48" placeholder="Ex.: Argo 1.3" autocomplete="off">
                 </div>
                 <div class="field">
                   <label for="manual-ano">Ano</label>
                   <input id="manual-ano" type="number" min="1900" max="2100" inputmode="numeric" placeholder="Ex.: 2018">
                 </div>
-                <div class="field">
-                  <label for="manual-tanque">Tanque (L) · opcional</label>
-                  <input id="manual-tanque" type="number" min="1" step="0.5" inputmode="decimal" placeholder="Estimamos se vazio">
-                </div>
-                <div class="field">
-                  <label for="manual-gasolina">Gasolina (km/l)</label>
-                  <input id="manual-gasolina" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Opcional">
-                </div>
-                <div class="field">
-                  <label for="manual-etanol">Etanol (km/l)</label>
-                  <input id="manual-etanol" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Opcional">
-                </div>
-                <div class="field">
-                  <label for="manual-diesel">Diesel (km/l)</label>
-                  <input id="manual-diesel" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Opcional">
-                </div>
-                <div class="field">
-                  <label for="manual-gnv">GNV (km/m³)</label>
-                  <input id="manual-gnv" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Opcional">
-                </div>
               </div>
-              <button class="btn btn--ghost btn--block" type="button" id="manual-apply">Gerar ficha e usar veículo</button>
+              <button class="btn btn--ghost btn--block" type="button" id="manual-apply">Gerar ficha e escolher combustível</button>
               <p class="form-status" id="manual-status" role="status" aria-live="polite"></p>
             </div>
 
@@ -268,21 +256,22 @@
               <div class="price-grid">
                 <label class="price-field" for="preco-gasolina">
                   <span>Gasolina</span>
-                  <span class="input-wrap">R$ <input id="preco-gasolina" name="gasolina" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></span>
+                  <span class="input-wrap">R$ <input id="preco-gasolina" name="gasolina" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"></span>
                 </label>
                 <label class="price-field" for="preco-etanol">
                   <span>Etanol</span>
-                  <span class="input-wrap">R$ <input id="preco-etanol" name="etanol" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></span>
+                  <span class="input-wrap">R$ <input id="preco-etanol" name="etanol" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"></span>
                 </label>
                 <label class="price-field" for="preco-diesel">
                   <span>Diesel S10</span>
-                  <span class="input-wrap">R$ <input id="preco-diesel" name="diesel" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></span>
+                  <span class="input-wrap">R$ <input id="preco-diesel" name="diesel" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"></span>
                 </label>
                 <label class="price-field" for="preco-gnv">
                   <span>GNV (m³)</span>
-                  <span class="input-wrap">R$ <input id="preco-gnv" name="gnv" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></span>
+                  <span class="input-wrap">R$ <input id="preco-gnv" name="gnv" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"></span>
                 </label>
               </div>
+              <p class="hint price-note">Valores de exemplo por cidade. Ajuste com o preço do posto antes de decidir.</p>
 
               <div class="temp-row">
                 <label for="temperatura">Temperatura</label>
@@ -298,7 +287,8 @@
             <p class="form-status" id="calc-status" role="status" aria-live="polite"></p>
           </form>
 
-          <div class="result-panel card" id="resultado" aria-live="polite" data-reveal style="--delay:.1s">
+          <div class="result-panel card" id="resultado" data-reveal style="--delay:.1s">
+            <p class="sr-only" id="result-live" role="status" aria-live="polite"></p>
             <div class="result-empty" id="result-empty">
               <span class="result-empty-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" focusable="false">
@@ -375,10 +365,11 @@
             <p class="hint">A distância é estimada por estrada (linha reta × 1,3). Para a navegação curva a curva, use o GPS com o mapa.</p>
           </form>
 
-          <div class="trip-summary card" id="trip-summary" aria-live="polite" data-reveal style="--delay:.1s">
+          <div class="trip-summary card" id="trip-summary" data-reveal style="--delay:.1s">
+            <p class="sr-only" id="trip-live" role="status" aria-live="polite"></p>
             <div class="trip-empty" id="trip-empty">
               <h3>Resumo da viagem</h3>
-              <p>Escolha o veículo e a cidade na calculadora, informe origem e destino, e veja os litros, o custo e o melhor combustível para a viagem.</p>
+              <p id="trip-empty-text">Escolha o veículo e a cidade na calculadora, informe origem e destino, e veja os litros, o custo e o melhor combustível para a viagem.</p>
             </div>
 
             <div class="trip-content" id="trip-content" hidden>
@@ -390,12 +381,14 @@
 
               <div class="trip-numbers">
                 <div>
-                  <span class="mono-label">Abasteça</span>
+                  <span class="mono-label">Abasteça · <span id="trip-fuel-name">—</span></span>
                   <strong id="trip-litros">0 L</strong>
+                  <small id="trip-litros-detalhe">informe a rota para calcular</small>
                 </div>
                 <div>
                   <span class="mono-label">Custo estimado</span>
                   <strong id="trip-custo">R$ 0</strong>
+                  <small id="trip-custo-detalhe">combustível + margem</small>
                 </div>
               </div>
 
@@ -477,7 +470,7 @@
           <div class="gps-actions">
             <button class="btn btn--orange" type="button" id="gps-start">Ativar GPS</button>
             <button class="btn btn--ghost-light" type="button" id="gps-stop" hidden>Parar</button>
-            <a class="btn btn--ghost-light" id="gps-maps" href="#" target="_blank" rel="noopener">Abrir rota no Google Maps ↗</a>
+            <a class="btn btn--ghost-light" id="gps-maps" href="#gps" aria-disabled="true" tabindex="-1" rel="noopener">Abrir rota no Google Maps ↗</a>
           </div>
 
           <p class="gps-note" role="status" aria-live="polite" id="gps-status">O GPS orienta por rumo e distância em linha reta; para navegação curva a curva, abra o mapa.</p>
@@ -551,7 +544,7 @@
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© <span data-year>2026</span> Combustivel+. Preços e consumos de referência.</span>
+        <span>© <span data-year>2026</span> Combustivel+. Preços e consumos de referência (valores de exemplo).</span>
         <span>Não substitui o manual do fabricante.</span>
       </div>
     </div>
