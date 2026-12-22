@@ -494,14 +494,28 @@
     }
   }
 
-  function encontrarVeiculoLocal(tipo, marcaFipe, modeloFipe) {
+  function encontrarVeiculoLocal(tipo, marcaFipe, modeloFipe, combustivelFipe) {
     const alvoMarca = normalizarNome(marcaFipe);
     const alvoModelo = normalizarNome(modeloFipe);
+
+    const deslocamento = (texto) => {
+      const achado = texto.match(/\b\d\.\d\b/);
+      return achado ? achado[0] : null;
+    };
+    const alvoCilindrada = deslocamento(modeloFipe);
+    const mapaCombustivel = { Gasolina: 'gasolina', 'Álcool': 'etanol', Etanol: 'etanol', Diesel: 'diesel', GNV: 'gnv' };
+    const combustivel = mapaCombustivel[combustivelFipe] || null;
 
     const candidatos = VEICULOS.filter((v) => {
       if (v.tipo !== tipo) return false;
       const marca = normalizarNome(v.marca);
-      return alvoMarca.includes(marca) || marca.includes(alvoMarca);
+      if (!(alvoMarca.includes(marca) || marca.includes(alvoMarca))) return false;
+
+      const cilindradaLocal = deslocamento(v.modelo);
+      if (alvoCilindrada && cilindradaLocal && alvoCilindrada !== cilindradaLocal) return false;
+      if (combustivel && !v.combustiveis[combustivel]) return false;
+
+      return true;
     });
 
     let melhor = null;
@@ -769,7 +783,7 @@
       );
       if (seq !== fipeSeq) return;
 
-      const local = encontrarVeiculoLocal(tipoAtual(), dados.Marca, dados.Modelo);
+      const local = encontrarVeiculoLocal(tipoAtual(), dados.Marca, dados.Modelo, dados.Combustivel);
 
       if (local) {
         estado.veiculo = local;
@@ -1196,12 +1210,26 @@
       const coords = dados.location && dados.location.coordinates;
       let lat = Number(coords && coords.latitude);
       let lng = Number(coords && coords.longitude);
+      let fonte = 'CEP · BrasilAPI';
 
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-        const cidade = encontrarCidade(dados.city || '');
+      /* As coordenadas do CEP costumam ser do centro da cidade: busca a rua no OSM */
+      if (dados.street) {
+        const endereco = await resolverEndereco(
+          [dados.street, dados.neighborhood, dados.city, dados.state].filter(Boolean).join(', ')
+        );
+        if (endereco) {
+          lat = endereco.lat;
+          lng = endereco.lng;
+          fonte = 'CEP + OpenStreetMap';
+        }
+      }
+
+      if ((!Number.isFinite(lat) || !Number.isFinite(lng)) && dados.city) {
+        const cidade = encontrarCidade(dados.city);
         if (cidade) {
           lat = cidade.lat;
           lng = cidade.lng;
+          fonte = 'CEP · centro da cidade';
         }
       }
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -1212,7 +1240,7 @@
         curto: dados.city || dados.neighborhood || cep,
         lat,
         lng,
-        fonte: 'CEP · BrasilAPI',
+        fonte,
       };
     } catch {
       return null;
@@ -1320,6 +1348,32 @@
       : '#';
   }
 
+  const cacheRotas = new Map();
+  const rotasEmAndamento = new Set();
+  let rotaSeq = 0;
+
+  async function buscarRota(origem, destino, chave) {
+    if (cacheRotas.has(chave) || rotasEmAndamento.has(chave)) return;
+    rotasEmAndamento.add(chave);
+    const seq = ++rotaSeq;
+
+    try {
+      const url = `https://router.project-osrm.org/route/v1/driving/${origem.lng},${origem.lat};${destino.lng},${destino.lat}?overview=false`;
+      const resposta = await fetch(url);
+      if (!resposta.ok) throw new Error('rota');
+      const dados = await resposta.json();
+      const rota = dados.routes && dados.routes[0];
+      if (!rota) throw new Error('rota');
+
+      cacheRotas.set(chave, { distancia: rota.distance / 1000, duracao: rota.duration / 60 });
+      if (seq === rotaSeq) atualizarViagem();
+    } catch {
+      cacheRotas.set(chave, null);
+    } finally {
+      rotasEmAndamento.delete(chave);
+    }
+  }
+
   function atualizarViagem() {
     atualizarLinkMapa();
     garantirOpcoes();
@@ -1337,7 +1391,12 @@
 
     const idaVolta = idaVoltaCheckbox.checked;
     const distReta = haversine(origem, destino);
-    const distancia = Math.round(distReta * 1.3 * (idaVolta ? 2 : 1));
+    const chaveRota = `${origem.lat.toFixed(5)},${origem.lng.toFixed(5)};${destino.lat.toFixed(5)},${destino.lng.toFixed(5)}`;
+    const rota = cacheRotas.get(chaveRota) || null;
+    if (!cacheRotas.has(chaveRota)) buscarRota(origem, destino, chaveRota);
+
+    const distanciaBase = rota ? rota.distancia : distReta * 1.3;
+    const distancia = Math.round(distanciaBase * (idaVolta ? 2 : 1));
     const kmlEstrada = opcao.kmlEstrada;
     const litros = distancia / kmlEstrada;
     const margem = Number(margemSelect.value) || 0;
@@ -1379,10 +1438,14 @@
     tankPct.textContent = `${pctTanque}%`;
     tankFill.style.width = `${pctTanque}%`;
     tripAbastecimentos.textContent = `${abastecimentos} · ${fmtNum(litrosRecomendados)} L com margem de ${Math.round(margem * 100)}% (${fmtNum(litros)} L sem margem)`;
+    const fonteRota = rota
+      ? `Rota real por estrada (OSRM)${rota.duracao ? ` · ~${fmtDuracao((rota.duracao * (idaVolta ? 2 : 1)) / 60)}` : ''}`
+      : `Estimativa: ${Math.round(distReta)} km em linha reta × 1,3`;
+
     tripNote.textContent =
       distancia === 0
         ? 'Origem e destino são iguais: escolha outro endereço para calcular a viagem.'
-        : `${Math.round(distReta)} km em linha reta × 1,3 = estrada estimada${idaVolta ? ' (ida e volta)' : ''} · ${fmtNum(kmlEstrada)} km/l na estrada com ${opcao.nome}.`;
+        : `${fonteRota}${idaVolta ? ' · ida e volta' : ''} · ${fmtNum(kmlEstrada)} km/l na estrada com ${opcao.nome}.`;
 
     tripEmpty.hidden = true;
     tripContent.hidden = false;
