@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css?v=2">
-  <script src="js/main.js?v=3" defer></script>
+  <script src="js/main.js?v=4" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -204,21 +204,23 @@
             </button>
 
             <div class="manual-fields" id="manual-fields" hidden>
-              <p class="hint">Informe os dados do seu veículo para calcular mesmo sem ele na base.</p>
+              <p class="hint">Informe marca, modelo e ano. Tanque e consumo são opcionais: se ficarem em branco, o site estima pela categoria do veículo.</p>
               <div class="field-grid">
                 <div class="field">
-                  <label for="manual-modelo">Marca e modelo</label>
-                  <input id="manual-modelo" type="text" maxlength="48" placeholder="Ex.: Kombi 1.6">
+                  <label for="manual-marca">Marca</label>
+                  <input id="manual-marca" type="text" maxlength="24" placeholder="Ex.: Fiat">
+                </div>
+                <div class="field">
+                  <label for="manual-modelo">Modelo</label>
+                  <input id="manual-modelo" type="text" maxlength="48" placeholder="Ex.: Argo 1.0 Drive">
                 </div>
                 <div class="field">
                   <label for="manual-ano">Ano</label>
-                  <input id="manual-ano" type="number" min="1900" max="2100" inputmode="numeric" placeholder="Ex.: 1975">
+                  <input id="manual-ano" type="number" min="1900" max="2100" inputmode="numeric" placeholder="Ex.: 2018">
                 </div>
-              </div>
-              <div class="field-grid">
                 <div class="field">
-                  <label for="manual-tanque">Tanque (L)</label>
-                  <input id="manual-tanque" type="number" min="1" step="0.5" inputmode="decimal" placeholder="Ex.: 50">
+                  <label for="manual-tanque">Tanque (L) · opcional</label>
+                  <input id="manual-tanque" type="number" min="1" step="0.5" inputmode="decimal" placeholder="Estimamos se vazio">
                 </div>
                 <div class="field">
                   <label for="manual-gasolina">Gasolina (km/l)</label>
@@ -237,7 +239,7 @@
                   <input id="manual-gnv" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Opcional">
                 </div>
               </div>
-              <button class="btn btn--ghost btn--block" type="button" id="manual-apply">Usar este veículo</button>
+              <button class="btn btn--ghost btn--block" type="button" id="manual-apply">Gerar ficha e usar veículo</button>
               <p class="form-status" id="manual-status" role="status" aria-live="polite"></p>
             </div>
 

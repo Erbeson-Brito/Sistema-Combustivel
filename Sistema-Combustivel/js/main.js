@@ -547,21 +547,13 @@
   function abrirManualParaFipe(dados) {
     manualFields.hidden = false;
     manualToggle.setAttribute('aria-expanded', 'true');
+    manualFields.dataset.combustivel = dados.Combustivel || '';
+    $('#manual-marca').value = dados.Marca.slice(0, 24);
     $('#manual-modelo').value = dados.Modelo.slice(0, 48);
     $('#manual-ano').value = dados.AnoModelo;
 
-    const mapa = { Gasolina: 'gasolina', 'Álcool': 'etanol', Etanol: 'etanol', Diesel: 'diesel', GNV: 'gnv', Flex: 'flex' };
-    const chave = mapa[dados.Combustivel];
-
-    if (chave === 'flex') {
-      manualStatus.textContent = 'Versão flex: informe tanque e consumo de gasolina e/ou etanol.';
-    } else if (chave) {
-      manualStatus.textContent = `Versão FIPE (${dados.Combustivel}): informe tanque e consumo de ${COMBUSTIVEIS[chave].nome}.`;
-    } else {
-      manualStatus.textContent = 'Versão FIPE sem combustível reconhecido: informe tanque e consumo.';
-    }
+    manualStatus.textContent = `Versão FIPE (${dados.Combustivel}) encontrada. Confira marca, modelo e ano e clique em gerar a ficha — tanque e consumo são opcionais.`;
     manualStatus.dataset.state = '';
-    $('#manual-tanque').focus();
   }
 
   const buscarVeiculo = () =>
@@ -580,11 +572,12 @@
       const consumos = Object.entries(veiculo.combustiveis)
         .map(([chave, valor]) => `${COMBUSTIVEIS[chave].nome} ${fmtNum(valor)} km/l`)
         .join(' · ');
-      specTitle.textContent = `${veiculo.modelo} · dados manuais`;
+      specTitle.textContent = `${veiculo.marca} ${veiculo.modelo} · ${ano}`;
       specList.innerHTML = `
-        <li><span>Tanque</span><strong>${veiculo.tanque} L</strong></li>
+        <li><span>Tanque</span><strong>${veiculo.tanque} L${veiculo.estimado ? ' (estimado)' : ''}</strong></li>
         <li><span>Tipo</span><strong>${TIPOS[veiculo.tipo]}</strong></li>
-        <li class="spec-full"><span>Consumo informado</span><strong>${consumos}</strong></li>
+        <li class="spec-full"><span>Consumo${veiculo.estimado ? ' estimado' : ' informado'} (km/l)</span><strong>${consumos}</strong></li>
+        ${veiculo.estimado ? '<li class="spec-full"><span>Precisão</span><strong>Estimativa pela categoria do veículo. Informe tanque e consumo reais para refinar.</strong></li>' : ''}
       `;
       specPanel.hidden = false;
       return;
@@ -622,6 +615,7 @@
     gnvRow.hidden = true;
     manualStatus.textContent = '';
     manualStatus.dataset.state = '';
+    manualFields.dataset.combustivel = '';
     manualFields.hidden = true;
     manualToggle.setAttribute('aria-expanded', 'false');
     atualizarFicha();
@@ -820,47 +814,75 @@
     manualToggle.setAttribute('aria-expanded', String(abrir));
   });
 
+  function estimarDadosVeiculo(tipo, textoModelo, contextoCombustivel) {
+    const contexto = normalizarNome(`${textoModelo} ${contextoCombustivel || ''}`);
+    const diesel = /diesel/.test(contexto);
+    const soEtanol = /alcool|etanol/.test(contexto) && !/flex/.test(contexto);
+    const soGasolina = /gasolina/.test(contexto) && !/flex/.test(contexto);
+
+    if (tipo === 'moto') return { tanque: 12, combustiveis: { gasolina: 35 } };
+    if (tipo === 'grande') return { tanque: 150, combustiveis: { diesel: 6.5 } };
+    if (diesel) return { tanque: 65, combustiveis: { diesel: 10.5 } };
+    if (soEtanol) return { tanque: 50, combustiveis: { etanol: 8.7 } };
+    if (soGasolina) return { tanque: 50, combustiveis: { gasolina: 12.5 } };
+    return { tanque: 50, combustiveis: { gasolina: 12.5, etanol: 8.7 } };
+  }
+
   $('#manual-apply').addEventListener('click', () => {
-    const tanque = Number($('#manual-tanque').value);
-    const consumos = {};
+    const marca = $('#manual-marca').value.trim();
+    const modelo = $('#manual-modelo').value.trim();
 
-    ['gasolina', 'etanol', 'diesel', 'gnv'].forEach((chave) => {
-      const valor = Number($(`#manual-${chave}`).value);
-      if (Number.isFinite(valor) && valor > 0) consumos[chave] = valor;
-    });
-
-    if (!(tanque > 0) || !Object.keys(consumos).length) {
-      manualStatus.textContent = 'Informe o tanque e o consumo de pelo menos um combustível.';
+    if (!marca || !modelo) {
+      manualStatus.textContent = 'Informe pelo menos a marca e o modelo do veículo.';
       manualStatus.dataset.state = 'error';
       return;
     }
 
+    const estimativa = estimarDadosVeiculo(tipoAtual(), modelo, manualFields.dataset.combustivel || '');
+    const tanqueInformado = Number($('#manual-tanque').value);
+    const consumosInformados = {};
+
+    ['gasolina', 'etanol', 'diesel', 'gnv'].forEach((chave) => {
+      const valor = Number($(`#manual-${chave}`).value);
+      if (Number.isFinite(valor) && valor > 0) consumosInformados[chave] = valor;
+    });
+
+    const temConsumoInformado = Object.keys(consumosInformados).length > 0;
+    const tanque = tanqueInformado > 0 ? tanqueInformado : estimativa.tanque;
+    const combustiveis = temConsumoInformado ? consumosInformados : estimativa.combustiveis;
+    const estimado = !(tanqueInformado > 0) || !temConsumoInformado;
+
     const anoAtual = new Date().getFullYear();
     const anoInformado = Number($('#manual-ano').value);
     const ano = Number.isInteger(anoInformado) && anoInformado >= 1900 && anoInformado <= 2100 ? anoInformado : anoAtual;
-    const modelo = $('#manual-modelo').value.trim() || 'Meu veículo';
 
     estado.veiculo = {
       tipo: tipoAtual(),
-      marca: 'Manual',
+      marca,
       modelo,
       motor: 'personalizado',
       potencia: '—',
       anos: [ano, ano],
       tanque,
-      combustiveis: consumos,
+      combustiveis,
       manual: true,
+      estimado,
     };
     estado.ano = ano;
 
     gnvRow.hidden = true;
     gnvCheckbox.checked = false;
     gnvCheckbox.disabled = true;
-    manualStatus.textContent = 'Veículo manual pronto. Agora clique em calcular.';
+    manualStatus.textContent = estimado
+      ? 'Ficha gerada com valores estimados. Ajuste tanque e consumo para maior precisão.'
+      : 'Ficha pronta com os dados informados.';
+    if (!estado.cidade) manualStatus.textContent += ' Escolha a cidade para calcular.';
     manualStatus.dataset.state = 'success';
 
     atualizarFicha();
     limparResultado();
+
+    if (estado.cidade) formVeiculo.requestSubmit();
   });
 
   /* =========================================================
@@ -1121,7 +1143,7 @@
       ${notaDiesel ? `<p class="result-note">${notaDiesel}</p>` : ''}
       ${notaGnv ? `<p class="result-note">${notaGnv}</p>` : ''}
 
-      <p class="result-base">Base: ${veiculo.manual ? `${veiculo.modelo} (dados manuais)` : `${veiculo.marca} ${veiculo.modelo} · ${veiculo.motor}`} · ${ano} · ${cidade}${veiculo.manual ? '' : ` · referência ${veiculo.anos[0]}–${veiculo.anos[1]}`}.</p>
+      <p class="result-base">Base: ${veiculo.manual ? `${veiculo.marca} ${veiculo.modelo} (manual${veiculo.estimado ? ', estimado' : ''})` : `${veiculo.marca} ${veiculo.modelo} · ${veiculo.motor}`} · ${ano} · ${cidade}${veiculo.manual ? '' : ` · referência ${veiculo.anos[0]}–${veiculo.anos[1]}`}.</p>
     `;
 
     resultEmpty.hidden = true;
@@ -1145,7 +1167,7 @@
   function atualizarVeiculoViagem() {
     const { veiculo, ano } = estado;
     tripVehicle.textContent = veiculo
-      ? `${veiculo.manual ? `${veiculo.modelo} (manual)` : `${veiculo.marca} ${veiculo.modelo}`} · ${ano} · tanque de ${veiculo.tanque} L`
+      ? `${veiculo.marca} ${veiculo.modelo}${veiculo.estimado ? ' (estimado)' : veiculo.manual ? ' (manual)' : ''} · ${ano} · tanque de ${veiculo.tanque} L`
       : 'Nenhum veículo selecionado ainda.';
   }
 
