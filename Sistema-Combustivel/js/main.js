@@ -1193,7 +1193,33 @@
     event.preventDefault();
 
     if (!estado.veiculo) {
-      erroCalculo('Escolha marca, modelo e ano do veículo ou gere a ficha no cadastro manual.', manualFields.hidden ? marcaSelect : $('#manual-marca'));
+      if (!manualFields.hidden) {
+        const manualMarca = $('#manual-marca');
+        const manualModelo = $('#manual-modelo');
+        const manualAno = $('#manual-ano');
+        const faltando = [
+          !manualMarca.value.trim() && { nome: 'marca', campo: manualMarca },
+          !manualModelo.value.trim() && { nome: 'modelo', campo: manualModelo },
+          !manualAno.value.trim() && { nome: 'ano', campo: manualAno },
+        ].filter(Boolean);
+        if (faltando.length) {
+          erroCalculo(`Informe ${faltando.map((item) => item.nome).join(', ')} no painel manual do veículo.`, faltando[0].campo);
+        } else {
+          erroCalculo('Clique em "Gerar ficha e escolher combustível" para usar os dados do painel manual.', $('#manual-apply'));
+        }
+      } else {
+        const faltando = [
+          !marcaSelect.value && { nome: 'marca', campo: marcaSelect },
+          !modeloSelect.value && { nome: 'modelo', campo: modeloSelect },
+          !anoSelect.value && { nome: 'ano', campo: anoSelect },
+        ].filter(Boolean);
+        erroCalculo(
+          faltando.length
+            ? `Escolha ${faltando.map((item) => item.nome).join(', ')} do veículo na lista.`
+            : 'Aguarde a ficha do veículo ser carregada ou escolha novamente marca, modelo e ano.',
+          faltando.length ? faltando[0].campo : marcaSelect
+        );
+      }
       return;
     }
     if (!estado.cidade) {
@@ -1345,7 +1371,7 @@
   const locais = { origem: null, destino: null };
   const localBuscaSeq = { origem: 0, destino: 0 };
   const cacheLocais = new Map();
-  let cepTimer;
+  const cepTimers = { origem: null, destino: null };
 
   nomesCidades.forEach((nome) => {
     const option = document.createElement('option');
@@ -1407,6 +1433,11 @@
   const normalizarCidade = (texto) =>
     String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+  /* Texto que parece rua/endereço (tem número ou palavra de logradouro) não deve virar centroide de cidade */
+  const pareceEndereco = (texto) =>
+    /\d/.test(String(texto)) ||
+    /\b(rua|avenida|av|alameda|rodovia|travessa)\b/.test(normalizarCidade(texto));
+
   const encontrarCidade = (texto) => {
     const alvo = normalizarCidade(texto);
     const achado = Object.keys(CIDADES)
@@ -1464,10 +1495,45 @@
 
   async function resolverEndereco(texto) {
     try {
-      const resposta = await fetchComTimeout(`https://photon.komoot.io/api/?q=${encodeURIComponent(texto)}&limit=1`);
+      const resposta = await fetchComTimeout(`https://photon.komoot.io/api/?q=${encodeURIComponent(texto)}&limit=5`);
       if (!resposta.ok) throw new Error('endereco');
       const dados = await resposta.json();
-      const feature = dados.features && dados.features[0];
+      const features = (dados.features || []).filter((f) => f && f.geometry && f.properties);
+      if (!features.length) return null;
+
+      const numeros = String(texto).match(/\b\d{1,5}\b/g);
+      const numero = numeros && numeros[numeros.length - 1];
+      const pedeRua = pareceEndereco(texto);
+
+      /* Tokens significativos da rua digitada: sem número, cidade/UF e palavras genéricas */
+      const genericas = new Set(['rua', 'avenida', 'av', 'alameda', 'travessa', 'rodovia', 'estrada', 'de', 'da', 'do', 'dos', 'das']);
+      const cidadeDigitada = encontrarCidade(texto);
+      const ignorar = new Set([
+        ...(cidadeDigitada ? normalizarCidade(cidadeDigitada.nome).split(/\s+/) : []),
+        ...(cidadeDigitada ? [normalizarCidade(cidadeDigitada.uf)] : []),
+        ...Object.values(CIDADES).map((c) => normalizarCidade(c.uf)),
+      ]);
+      const tokensRua = normalizarCidade(texto)
+        .split(/[^a-z0-9]+/)
+        .filter((t) => t.length >= 2 && !/^\d+$/.test(t) && !genericas.has(t) && !ignorar.has(t));
+
+      const combinaRua = (f) => {
+        if (!tokensRua.length) return true;
+        const nome = normalizarCidade(
+          [f.properties.street, f.properties.name, f.properties.locality].filter(Boolean).join(' ')
+        );
+        return tokensRua.some((t) => nome.includes(t));
+      };
+
+      /* Número exato + rua correspondente → nível de rua correspondente → primeiro só se não parecer endereço.
+         Nunca aceita silenciosamente um resultado de nível cidade para rua + número. */
+      const feature =
+        (numero &&
+          features.find(
+            (f) => f.properties.housenumber && String(f.properties.housenumber) === String(numero) && combinaRua(f)
+          )) ||
+        (pedeRua && features.find((f) => f.properties.street && combinaRua(f))) ||
+        (!pedeRua ? features[0] : null);
       if (!feature) return null;
 
       const [lng, lat] = feature.geometry.coordinates;
@@ -1511,7 +1577,8 @@
       };
     } else {
       resultado = await resolverEndereco(limpo);
-      if (!resultado) {
+      /* Aproxima pela cidade só quando o texto é cidade/bairro: rua + número não vira centroide */
+      if (!resultado && !pareceEndereco(limpo)) {
         const cidade = encontrarCidade(limpo);
         if (cidade) {
           resultado = {
@@ -1565,7 +1632,9 @@
       localStatus.className = 'hint location-status is-ok';
     } else {
       localStatus.textContent = navigator.onLine
-        ? `Não encontrei "${texto}". Inclua a cidade ou tente um CEP.`
+        ? pareceEndereco(texto)
+          ? 'Não encontrei esse endereço; informe cidade, bairro ou um endereço mais simples.'
+          : `Não encontrei "${texto}". Inclua a cidade ou tente um CEP.`
         : `Sem conexão e não encontrei "${texto}" na base. Conecte-se ou digite uma cidade da lista.`;
       localStatus.className = 'hint location-status is-error';
     }
@@ -1648,10 +1717,16 @@
     }
 
     const distReta = haversine(origem, destino);
-    if (distReta < 0.5) {
+    const normalizarEndereco = (texto) => normalizarCidade(texto).replace(/[^a-z0-9]+/g, ' ').trim();
+    const mesmoEndereco =
+      normalizarEndereco(origem.query || origem.label || '') ===
+      normalizarEndereco(destino.query || destino.label || '');
+    /* Só bloqueia quando é realmente o mesmo ponto: menos de 50 m ou texto idêntico */
+    if (distReta < 0.05 || mesmoEndereco) {
       mostrarVazio('Origem e destino são iguais: escolha outro endereço para calcular a viagem.');
       return;
     }
+    const avisoProximos = distReta < 0.5 ? ' · origem e destino muito próximos: confira os endereços' : '';
 
     const idaVolta = idaVoltaCheckbox.checked;
     const chaveRota = `${origem.lat.toFixed(5)},${origem.lng.toFixed(5)};${destino.lat.toFixed(5)},${destino.lng.toFixed(5)}`;
@@ -1681,13 +1756,11 @@
     const custo = litrosRecomendados * opcao.preco;
     const custoKm = custo / distancia;
 
-    /* Quantos tanques a viagem exige e quanto cabe no último abastecimento */
-    const tanques = litrosRecomendados / veiculo.tanque;
-    const tanquesCheios = Math.floor(tanques);
-    const resto = litrosRecomendados - tanquesCheios * veiculo.tanque;
-    const pctUltimoTanque = tanques <= 1 ? Math.round(tanques * 100) : Math.round((resto / veiculo.tanque) * 100);
-    const pctBarra = Math.min(100, tanques > 1 && resto < 0.05 ? 100 : pctUltimoTanque);
-    const abastecimentos = Math.max(1, Math.ceil(litrosRecomendados / (veiculo.tanque * 0.85)));
+    /* Paradas seguindo o percurso: o tanque limita cada parada, não o total abastecido */
+    const capacidadeUtil = veiculo.tanque * 0.85;
+    const paradas = Math.max(1, Math.ceil(litrosRecomendados / capacidadeUtil));
+    const ultimaParada = litrosRecomendados - (paradas - 1) * capacidadeUtil;
+    const pctUltimaParada = Math.min(100, Math.round((ultimaParada / veiculo.tanque) * 100));
 
     tripBest.textContent = `melhor: ${melhorViagem.nome} · ${fmtBRL(melhorViagem.custoOpcao)}`;
     tripCompareList.innerHTML = ranking
@@ -1701,10 +1774,10 @@
       )
       .join('');
 
-    tripOrigem.textContent = origem.curto;
-    tripOrigem.title = origem.label;
-    tripDestino.textContent = destino.curto;
-    tripDestino.title = destino.label;
+    tripOrigem.textContent = origem.label || origem.curto;
+    tripOrigem.title = origem.label || origem.curto;
+    tripDestino.textContent = destino.label || destino.curto;
+    tripDestino.title = destino.label || destino.curto;
     tripDist.textContent = `${distancia.toLocaleString('pt-BR')} km`;
 
     tripFuelName.textContent = opcao.nome;
@@ -1716,14 +1789,13 @@
     }`;
 
     tankCapacity.textContent = `${veiculo.tanque} L`;
-    tankPct.textContent = `${fmtNum(tanques, 1)}× tanque`;
-    tankFill.style.width = `${pctBarra}%`;
-    tripAbastecimentos.textContent =
-      tanques <= 1
-        ? `1 abastecimento de ${fmtNum(litrosRecomendados)} L (${pctUltimoTanque}% do tanque · chega com ${Math.max(0, 100 - pctUltimoTanque)}%) · ${fmtNum(litros)} L sem margem`
-        : `${fmtNum(litrosRecomendados)} L no total · ${tanquesCheios} tanque${
-            tanquesCheios > 1 ? 's' : ''
-          } cheio${tanquesCheios > 1 ? 's' : ''}${resto > 0.05 ? ` + ${fmtNum(resto)} L` : ''} · ~${abastecimentos} abastecimentos com reserva de 15% · ${fmtNum(litros)} L sem margem`;
+    tankPct.textContent = paradas === 1 ? `${pctUltimaParada}% do tanque` : `${paradas} paradas`;
+    tankFill.style.width = `${pctUltimaParada}%`;
+    tripAbastecimentos.textContent = `${fmtNum(litrosRecomendados)} L no percurso · ${
+      paradas === 1
+        ? `1 parada de ${fmtNum(litrosRecomendados)} L`
+        : `${paradas} paradas de até ${fmtNum(capacidadeUtil)} L (última de ${fmtNum(ultimaParada)} L)`
+    } · tanque de ${veiculo.tanque} L · ${fmtNum(litros)} L sem margem`;
 
     const fonteRota = rota
       ? `Rota real por estrada (OSRM)${rota.duracao ? ` · ~${fmtDuracao((rota.duracao * (idaVolta ? 2 : 1)) / 60)}` : ''}`
@@ -1731,7 +1803,7 @@
 
     tripNote.textContent = `${fonteRota}${idaVolta ? ' · ida e volta' : ''} · ${fmtNum(opcao.kmlEstrada)} km/l na estrada com ${opcao.nome}${
       opcao.key === melhorViagem.key ? '' : ` · melhor opção: ${melhorViagem.nome}`
-    }.`;
+    }${avisoProximos}.`;
 
     tripLive.textContent = `Viagem de ${distancia} km. ${opcao.nome}: ${fmtNum(litrosRecomendados)} litros, ${fmtBRL(custo)}. Melhor opção: ${melhorViagem.nome}.`;
 
@@ -1757,8 +1829,8 @@
       }
     });
     input.addEventListener('input', () => {
-      clearTimeout(cepTimer);
-      if (/^\d{5}-?\d{3}$/.test(input.value.trim())) cepTimer = setTimeout(() => atualizarLocal(campo), 600);
+      clearTimeout(cepTimers[campo]);
+      if (/^\d{5}-?\d{3}$/.test(input.value.trim())) cepTimers[campo] = setTimeout(() => atualizarLocal(campo), 600);
     });
   });
 
@@ -1874,11 +1946,13 @@
       maximumAge: 5000,
       timeout: 20000,
     });
+    solicitarWakeLock();
   });
 
   gpsStop.addEventListener('click', () => pararGps());
 
   function handleGps(pos) {
+    gpsUltimoErro = null;
     const destino = locais.destino;
     if (!destino) return;
 
