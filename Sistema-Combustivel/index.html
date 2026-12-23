@@ -12,12 +12,12 @@
   <meta property="og:locale" content="pt_BR">
   <meta name="twitter:card" content="summary">
   <script>document.documentElement.classList.add('js'); window.setTimeout(function () { if (!window.__combustivelIniciado) document.documentElement.classList.remove('js'); }, 3000);</script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230C3B34'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23F2B705' stroke-width='2'/%3E%3Cpath d='M16 11v5l4 3' stroke='%23F25C1A' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23F2F1EA'/%3E%3Cg fill='none' stroke='%23F25C1A' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 27V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v21'/%3E%3Cpath d='M4 27h15'/%3E%3Cpath d='M9 10h5'/%3E%3Cpath d='M17 13h2a2 2 0 0 1 2 2v4a2 2 0 0 0 4 0V9.5a2 2 0 0 0-.6-1.4L21.8 5.8'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css?v=3">
-  <script src="js/main.js?v=6" defer></script>
+  <script src="js/main.js?v=14" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
@@ -26,10 +26,11 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="#topo" aria-label="Combustivel+, início">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-          <circle cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-width="2"/>
-          <path d="M16 8.5V16l5.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          <circle cx="16" cy="16" r="2.2" fill="currentColor"/>
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false" fill="none" stroke="#F25C1A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 27V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v21"/>
+          <path d="M4 27h15"/>
+          <path d="M9 10h5"/>
+          <path d="M17 13h2a2 2 0 0 1 2 2v4a2 2 0 0 0 4 0V9.5a2 2 0 0 0-.6-1.4L21.8 5.8"/>
         </svg>
         <span>Combustivel+</span>
       </a>
@@ -239,9 +240,9 @@
               Usar minha localização atual
             </button>
 
-            <div class="gnv-row" id="gnv-row">
+            <div class="gnv-row" id="gnv-row" hidden>
               <label class="switch">
-                <input type="checkbox" id="gnv">
+                <input type="checkbox" id="gnv" disabled>
                 <span class="switch-track" aria-hidden="true"></span>
                 <span>Meu carro tem kit GNV</span>
               </label>
@@ -271,7 +272,7 @@
                   <span class="input-wrap">R$ <input id="preco-gnv" name="gnv" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"></span>
                 </label>
               </div>
-              <p class="hint price-note">Valores de exemplo por cidade. Ajuste com o preço do posto antes de decidir.</p>
+              <p class="hint price-note">Preços médios por estado atualizados via APIs públicas (ANP). Ajuste com o preço do posto antes de decidir.</p>
 
               <div class="temp-row">
                 <label for="temperatura">Temperatura</label>
@@ -327,12 +328,12 @@
             <div class="trip-route-fields">
               <div class="field">
                 <label for="origem">Ponto de partida</label>
-                <input id="origem" type="text" list="lista-lugares" placeholder="Cidade, bairro, rua ou CEP" autocomplete="off">
+                <input id="origem" name="origem" type="text" list="lista-lugares" placeholder="Cidade, bairro, rua ou CEP" autocomplete="off">
               </div>
               <button type="button" class="swap-btn" id="swap-cidades" aria-label="Inverter origem e destino">⇄</button>
               <div class="field">
                 <label for="destino">Destino</label>
-                <input id="destino" type="text" list="lista-lugares" placeholder="Cidade, bairro, rua ou CEP" autocomplete="off">
+                <input id="destino" name="destino" type="text" list="lista-lugares" placeholder="Cidade, bairro, rua ou CEP" autocomplete="off">
               </div>
             </div>
             <datalist id="lista-lugares"></datalist>
@@ -341,13 +342,13 @@
             <div class="field-grid field-grid--two">
               <div class="field">
                 <label for="combustivel-viagem">Combustível</label>
-                <select id="combustivel-viagem" disabled>
+                <select id="combustivel-viagem" name="combustivel" disabled>
                   <option value="">Calcule seu combustível primeiro</option>
                 </select>
               </div>
               <div class="field">
                 <label for="margem">Margem de segurança</label>
-                <select id="margem">
+                <select id="margem" name="margem">
                   <option value="0">Sem margem</option>
                   <option value="0.1" selected>10% (recomendado)</option>
                   <option value="0.2">20%</option>
@@ -356,7 +357,7 @@
             </div>
 
             <label class="switch switch--plain">
-              <input type="checkbox" id="ida-volta">
+              <input type="checkbox" id="ida-volta" name="ida-volta">
               <span class="switch-track" aria-hidden="true"></span>
               <span>Ida e volta</span>
             </label>
@@ -405,7 +406,7 @@
                   <span>Tanque · <span id="tank-capacity">0 L</span></span>
                   <span id="tank-pct">0%</span>
                 </div>
-                <div class="tank-bar"><span id="tank-fill" style="width:0%"></span></div>
+                <div class="tank-bar"><span id="tank-fill" style="width:0%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span></div>
                 <p id="trip-abastecimentos">—</p>
               </div>
 
@@ -440,7 +441,7 @@
                 <text x="172" y="105" class="compass-label">L</text>
                 <text x="100" y="176" class="compass-label">S</text>
                 <text x="28" y="105" class="compass-label">O</text>
-                <g class="compass-dest" id="compass-dest">
+                <g class="compass-dest" id="compass-dest" style="display:none">
                   <circle cx="100" cy="10" r="4.5" fill="#F25C1A"/>
                 </g>
                 <g class="compass-needle" id="compass-needle">
@@ -459,11 +460,11 @@
               <div><span>Tempo estimado</span><strong id="gps-eta">—</strong></div>
             </div>
 
-            <div class="gps-progress" aria-hidden="true"><span id="gps-progress-fill" style="width:0%"></span></div>
+            <div class="gps-progress"><span id="gps-progress-fill" style="width:0%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></span></div>
 
             <div class="gps-instruction">
               <span class="gps-arrow" id="gps-arrow" aria-hidden="true">↑</span>
-              <span id="gps-instruction">Escolha a viagem e ative o GPS para começar.</span>
+              <span id="gps-instruction" aria-live="polite">Escolha a viagem e ative o GPS para começar.</span>
             </div>
           </div>
 
@@ -520,10 +521,11 @@
       <div class="footer-top">
         <div class="footer-brand">
           <a class="brand" href="#topo">
-            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-              <circle cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-width="2"/>
-              <path d="M16 8.5V16l5.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-              <circle cx="16" cy="16" r="2.2" fill="currentColor"/>
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false" fill="none" stroke="#F25C1A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 27V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v21"/>
+              <path d="M4 27h15"/>
+              <path d="M9 10h5"/>
+              <path d="M17 13h2a2 2 0 0 1 2 2v4a2 2 0 0 0 4 0V9.5a2 2 0 0 0-.6-1.4L21.8 5.8"/>
             </svg>
             <span>Combustivel+</span>
           </a>

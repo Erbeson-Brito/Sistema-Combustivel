@@ -270,8 +270,10 @@
 
   function fmtDuracao(horas) {
     if (!Number.isFinite(horas) || horas <= 0) return '—';
-    const h = Math.floor(horas);
-    const m = Math.round((horas - h) * 60);
+    /* Arredonda o total de minutos antes de separar horas/minutos para não gerar "1 h 60 min" */
+    const total = Math.round(horas * 60);
+    const h = Math.floor(total / 60);
+    const m = total % 60;
     return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
   }
 
@@ -652,6 +654,7 @@
     gnvCheckbox.checked = false;
     gnvCheckbox.disabled = true;
     gnvRow.hidden = true;
+    precoInputs.gnv.closest('label').hidden = true;
     manualStatus.textContent = '';
     manualStatus.dataset.state = '';
     manualFields.dataset.combustivel = '';
@@ -705,6 +708,7 @@
       selectStatus.textContent = `${marcaSelect.value} · ${dados.modelos.length} modelos FIPE.`;
     } catch {
       if (seq !== fipeSeq) return;
+      fipe.indisponivel = true;
       usarBaseLocal('Falha ao carregar os modelos da FIPE: usando a base local.');
     }
   });
@@ -754,8 +758,11 @@
       : fipe.modelos;
 
     if (!filtrados.length) {
+      fipeSeq++;
       modeloSelect.innerHTML = '<option value="">Nenhum modelo encontrado</option>';
       modeloSelect.disabled = true;
+      anoSelect.innerHTML = '<option value="">Escolha o modelo antes</option>';
+      anoSelect.disabled = true;
       limparEstado();
       return;
     }
@@ -764,10 +771,13 @@
     filtrados.forEach((m) => addOption(modeloSelect, m.codigo, m.nome));
     modeloSelect.disabled = false;
 
-    if (filtrados.some((m) => m.codigo === selecionado)) {
+    if (filtrados.some((m) => String(m.codigo) === selecionado)) {
       modeloSelect.value = selecionado;
     } else {
       modeloSelect.value = '';
+      fipeSeq++;
+      anoSelect.innerHTML = '<option value="">Escolha o modelo antes</option>';
+      anoSelect.disabled = true;
       limparEstado();
     }
   });
@@ -799,6 +809,7 @@
       const permiteGnv = Boolean(veiculo && veiculo.combustiveis.gasolina && veiculo.tipo !== 'moto');
       gnvRow.hidden = !permiteGnv;
       gnvCheckbox.disabled = !permiteGnv;
+      precoInputs.gnv.closest('label').hidden = !permiteGnv;
       if (!permiteGnv) gnvCheckbox.checked = false;
 
       atualizarFicha();
@@ -827,6 +838,7 @@
         const permiteGnv = Boolean(local.combustiveis.gasolina && local.tipo !== 'moto');
         gnvRow.hidden = !permiteGnv;
         gnvCheckbox.disabled = !permiteGnv;
+        precoInputs.gnv.closest('label').hidden = !permiteGnv;
         if (!permiteGnv) gnvCheckbox.checked = false;
 
         atualizarFicha();
@@ -861,18 +873,26 @@
     const soGasolina = /gasolina/.test(contexto) && !/flex/.test(contexto);
 
     if (tipo === 'moto') return { tanque: 12, combustiveis: { gasolina: 35 } };
-    if (tipo === 'grande') return { tanque: 150, combustiveis: { diesel: 6.5 } };
     if (diesel) return { tanque: 65, combustiveis: { diesel: 10.5 } };
     if (soEtanol) return { tanque: 50, combustiveis: { etanol: 8.7 } };
     if (soGasolina) return { tanque: 50, combustiveis: { gasolina: 12.5 } };
+    if (tipo === 'grande') return { tanque: 150, combustiveis: { diesel: 6.5 } };
     return { tanque: 50, combustiveis: { gasolina: 12.5, etanol: 8.7 } };
   }
 
   /* Procura a ficha técnica na base local usando marca + palavras do modelo */
-  function encontrarVeiculoManualNaBase(marca, modelo) {
+  function encontrarVeiculoManualNaBase(marca, modelo, combustivelManual) {
     const alvoMarca = normalizarNome(marca);
     const alvoModelo = normalizarNome(modelo);
     if (!alvoMarca || !alvoModelo) return null;
+
+    const deslocamento = (texto) => {
+      const achado = texto.match(/\b\d\.\d\b/);
+      return achado ? achado[0] : null;
+    };
+    const alvoCilindrada = deslocamento(modelo);
+    const mapaCombustivel = { Gasolina: 'gasolina', 'Álcool': 'etanol', Etanol: 'etanol', Diesel: 'diesel', GNV: 'gnv' };
+    const combustivel = mapaCombustivel[combustivelManual] || null;
 
     let melhor = null;
     let melhorScore = 0;
@@ -880,6 +900,10 @@
     VEICULOS.filter((v) => v.tipo === tipoAtual()).forEach((v) => {
       const marcaBase = normalizarNome(v.marca);
       if (!(alvoMarca.includes(marcaBase) || marcaBase.includes(alvoMarca))) return;
+
+      const cilindradaBase = deslocamento(v.modelo);
+      if (alvoCilindrada && cilindradaBase && alvoCilindrada !== cilindradaBase) return;
+      if (combustivel && !v.combustiveis[combustivel]) return;
 
       const tokens = normalizarNome(v.modelo).split(' ').filter((token) => token.length > 1);
       let score = 0;
@@ -930,7 +954,7 @@
     }
 
     const contexto = manualFields.dataset.combustivel || '';
-    const base = encontrarVeiculoManualNaBase(marca, modelo);
+    const base = encontrarVeiculoManualNaBase(marca, modelo, contexto);
     let permiteGnv = false;
     let mensagem = '';
 
@@ -968,16 +992,18 @@
     estado.ano = ano;
     gnvRow.hidden = !permiteGnv;
     gnvCheckbox.disabled = !permiteGnv;
+    precoInputs.gnv.closest('label').hidden = !permiteGnv;
     if (!permiteGnv) gnvCheckbox.checked = false;
 
     atualizarFicha();
     limparResultado();
 
     if (estado.cidade) {
-      formVeiculo.requestSubmit();
       manualStatus.textContent = mensagem;
+      formVeiculo.requestSubmit();
+      if (calcStatus.dataset.state === 'error') manualStatus.textContent = '';
     } else {
-      manualStatus.textContent = `${mensagem} Escolha a cidade para ver qual combustível compensa.`;
+      manualStatus.textContent = `${mensagem} Escolha a cidade e clique em calcular para ver qual combustível compensa.`;
       cidadeSelect.focus();
     }
   }
@@ -1010,6 +1036,110 @@
   const nomesCidades = Object.keys(CIDADES).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   nomesCidades.forEach((nome) => addOption(cidadeSelect, nome, `${nome} · ${CIDADES[nome].uf}`));
 
+  /* Preços médios por UF via APIs públicas (ANP), com cache e fallback silencioso */
+  const precosAoVivoCache = new Map();
+  let precosRequest = 0;
+  let ultimaCidadeComPrecos = null;
+
+  function dataAnp(semana, longa) {
+    const partes = String(semana || '').split('-');
+    if (partes.length !== 3) return '';
+    return longa ? `${partes[2]}/${partes[1]}/${partes[0]}` : `${partes[2]}/${partes[1]}`;
+  }
+
+  function precoValido(valor) {
+    const numero = parsePreco(valor);
+    return Number.isFinite(numero) && numero > 0 ? numero : null;
+  }
+
+  async function buscarPrecosAoVivoSemCache(uf) {
+    try {
+      const resposta = await fetchComTimeout('https://matheusestoquenuness.github.io/precos-anp/precos.json', 4500);
+      if (!resposta.ok) throw new Error('sem resposta');
+      const dados = await resposta.json();
+      const estadoUf = dados?.estados?.[uf];
+      if (estadoUf) {
+        const precos = {};
+        ['gasolina', 'etanol', 'diesel', 'gnv'].forEach((chave) => {
+          const valor = precoValido(estadoUf[chave]);
+          if (valor != null) precos[chave] = valor;
+        });
+        if (Object.keys(precos).length) {
+          return {
+            precos,
+            fonte: `ANP (semana ${dataAnp(dados.semana, true)})`,
+            semana: dataAnp(dados.semana, false),
+            atualizado: true,
+          };
+        }
+      }
+    } catch {
+      /* tenta a próxima fonte */
+    }
+
+    try {
+      const resposta = await fetchComTimeout('https://combustivelapi.com.br/api/precos/', 4500);
+      if (!resposta.ok) throw new Error('sem resposta');
+      const dados = await resposta.json();
+      const precos = {};
+      ['gasolina', 'diesel'].forEach((chave) => {
+        const valor = precoValido(dados?.precos?.[chave]?.[uf.toLowerCase()]);
+        if (valor != null) precos[chave] = valor;
+      });
+      if (Object.keys(precos).length) {
+        return { precos, fonte: 'CombustivelAPI', semana: '', atualizado: true };
+      }
+    } catch {
+      /* mantém os preços de referência embutidos */
+    }
+
+    return null;
+  }
+
+  function buscarPrecosAoVivo(uf) {
+    const chave = String(uf || '').toUpperCase();
+    if (!chave) return Promise.resolve(null);
+    if (!precosAoVivoCache.has(chave)) {
+      precosAoVivoCache.set(chave, buscarPrecosAoVivoSemCache(chave));
+    }
+    return precosAoVivoCache.get(chave);
+  }
+
+  function aplicarPrecosAoVivo(nomeCidade) {
+    const cidade = CIDADES[nomeCidade];
+    if (!cidade) return;
+    const uf = cidade.uf;
+    const req = ++precosRequest;
+    const snapshot = {};
+    Object.entries(precoInputs).forEach(([chave, input]) => {
+      snapshot[chave] = input.value;
+    });
+    const cidadeMudou = ultimaCidadeComPrecos !== nomeCidade;
+    ultimaCidadeComPrecos = nomeCidade;
+
+    buscarPrecosAoVivo(uf)
+      .then((dados) => {
+        if (req !== precosRequest || cidadeSelect.value !== nomeCidade) return;
+        if (!dados) {
+          priceOrigin.textContent = `${nomeCidade} · referência`;
+          return;
+        }
+        Object.entries(dados.precos).forEach(([chave, valor]) => {
+          const input = precoInputs[chave];
+          if (!input) return;
+          const podePreencher = input.value.trim() === '' || (cidadeMudou && input.value === snapshot[chave]);
+          if (podePreencher) input.value = valor.toFixed(2).replace('.', ',');
+        });
+        priceOrigin.textContent = dados.fonte.startsWith('ANP')
+          ? `ANP · média ${uf}${dados.semana ? ` · semana ${dados.semana}` : ''}`
+          : `CombustivelAPI · média ${uf}`;
+        if (!resultContent.hidden || estado.opcoes.length) limparResultado();
+      })
+      .catch(() => {
+        if (req === precosRequest) priceOrigin.textContent = `${nomeCidade} · referência`;
+      });
+  }
+
   let tempRequest = 0;
 
   async function atualizarTemperatura(nomeCidade) {
@@ -1039,6 +1169,7 @@
   cidadeSelect.addEventListener('change', () => {
     const nome = cidadeSelect.value;
     if (!nome) {
+      tempRequest += 1;
       estado.cidade = null;
       priceOrigin.textContent = 'escolha a cidade';
       tempFonte.textContent = 'informe a temperatura';
@@ -1056,6 +1187,7 @@
     priceOrigin.textContent = `${nome} · referência`;
     atualizarTemperatura(nome);
     limparResultado();
+    aplicarPrecosAoVivo(nome);
   });
 
   Object.values(precoInputs).forEach((input) => {
@@ -1063,9 +1195,15 @@
       const valor = parsePreco(input.value);
       if (Number.isFinite(valor)) input.value = valor.toFixed(2).replace('.', ',');
     });
+    input.addEventListener('input', () => {
+      if (document.activeElement !== input) return;
+      if (!resultContent.hidden || estado.opcoes.length) limparResultado();
+    });
   });
 
   temperaturaInput.addEventListener('input', () => {
+    tempRequest += 1;
+    if (!resultContent.hidden || estado.opcoes.length) limparResultado();
     const texto = temperaturaInput.value.trim();
     if (texto === '') {
       tempFonte.textContent = 'informe a temperatura';
@@ -1147,7 +1285,7 @@
           kmlCidade,
           kmlEstrada,
           custoKm: precos[chave] / kml,
-          autonomia: Math.round(kml * veiculo.tanque),
+          autonomia: Math.round(kml * (chave === 'gnv' ? veiculo.tanque * 0.16 : veiculo.tanque)),
           perda: Math.round((1 - fator) * 100),
         };
       })
@@ -1253,7 +1391,10 @@
 
     const opcoes = calcularOpcoes(estado.veiculo, temperatura, precos, gnvCheckbox.checked);
     if (!opcoes.length) {
-      erroCalculo('Informe o preço do combustível que o seu veículo usa (ex.: 6,09).', precoInputs.gasolina);
+      const faltante = Object.keys(estado.veiculo.combustiveis || {})
+        .map((k) => precoInputs[k])
+        .find((el) => el && !Number.isFinite(parsePreco(el.value)));
+      erroCalculo('Informe o preço do combustível que o seu veículo usa (ex.: 6,09).', faltante || precoInputs.gasolina);
       return;
     }
 
@@ -1296,7 +1437,7 @@
         (o) => `
         <div class="fuel-row ${o.key === melhor.key ? 'is-best' : ''}" style="--c:${o.cor};--w:${Math.round((o.custoKm / maxCusto) * 100)}%">
           <span class="fuel-dot"></span>
-          <span class="fuel-name"><strong>${o.nome}</strong><small>${fmtBRL(o.preco)}/L · ${fmtNum(o.kmlCidade)} cidade · ${fmtNum(o.kmlEstrada)} estrada</small></span>
+          <span class="fuel-name"><strong>${o.nome}</strong><small>${fmtBRL(o.preco)}/${unidadeCombustivel(o.key).volume} · ${fmtNum(o.kmlCidade)} cidade · ${fmtNum(o.kmlEstrada)} estrada</small></span>
           <span class="fuel-cost">${fmtBRL(o.custoKm, 3)}/km</span>
           <span class="fuel-bar"><i></i></span>
         </div>`
@@ -1305,7 +1446,7 @@
 
     const subtitulo =
       opcoes.length > 1
-        ? economia >= 1
+        ? economiaPct >= 1
           ? `${economia}% mais econômico por km que ${pior.nome} em ${cidade}.`
           : `Empate técnico com ${pior.nome}: menos de 1% de diferença por km em ${cidade}.`
         : 'Único combustível disponível para este veículo.';
@@ -1348,7 +1489,7 @@
         <div class="metric"><span>Custo por km</span><strong>${fmtBRL(melhor.custoKm, 3)}</strong></div>
         <div class="metric"><span>Por 100 km</span><strong>${fmtBRL(melhor.custoKm * 100)}</strong></div>
         <div class="metric"><span>Consumo combinado</span><strong>${fmtNum(melhor.kml)} km/l</strong></div>
-        <div class="metric"><span>Autonomia</span><strong>${melhor.autonomia} km</strong></div>
+        <div class="metric"><span>Autonomia${melhor.key === 'gnv' ? ' (estimada)' : ''}</span><strong>${melhor.autonomia} km</strong></div>
       </div>
 
       <p class="result-note ${temperatura < 12 ? 'result-note--warn' : ''}">${notaTemp}</p>
@@ -1372,6 +1513,18 @@
   const localBuscaSeq = { origem: 0, destino: 0 };
   const cacheLocais = new Map();
   const cepTimers = { origem: null, destino: null };
+  let statusSeq = 0;
+
+  /* Unidades por combustível: GNV é medido em m³, os demais em litros */
+  const unidadeCombustivel = (chave) =>
+    chave === 'gnv' ? { volume: 'm³', consumo: 'km/m³' } : { volume: 'L', consumo: 'km/l' };
+
+  /* Só usa o local resolvido se ele ainda corresponde ao texto atual do campo */
+  const localAtual = (campo) => {
+    const input = campo === 'origem' ? origemInput : destinoInput;
+    const local = locais[campo];
+    return local && local.query === input.value.trim() ? local : null;
+  };
 
   nomesCidades.forEach((nome) => {
     const option = document.createElement('option');
@@ -1382,7 +1535,7 @@
   function atualizarVeiculoViagem() {
     const { veiculo, ano } = estado;
     tripVehicle.textContent = veiculo
-      ? `${veiculo.marca} ${veiculo.modelo}${veiculo.estimado ? ' (estimado)' : veiculo.manual ? ' (manual)' : ''} · ${ano} · tanque de ${veiculo.tanque} L`
+      ? `${veiculo.marca} ${veiculo.modelo}${veiculo.estimado ? ' (estimado)' : veiculo.manual ? ' (manual)' : ''} · ${ano} · tanque de ${fmtNum(veiculo.tanque)} L`
       : 'Nenhum veículo selecionado ainda.';
   }
 
@@ -1454,8 +1607,20 @@
       if (dados.erro) throw new Error('cep');
 
       const coords = dados.location && dados.location.coordinates;
-      let lat = Number(coords && coords.latitude);
-      let lng = Number(coords && coords.longitude);
+      /* null/'' não podem virar 0: coordenada ausente fica NaN até o fallback da cidade */
+      const coordenada = (valor) => {
+        if (valor === null || valor === undefined || valor === '') return NaN;
+        const numero = Number(valor);
+        return Number.isFinite(numero) ? numero : NaN;
+      };
+      let lat = coordenada(coords && coords.latitude);
+      let lng = coordenada(coords && coords.longitude);
+      if (!(lat >= -90 && lat <= 90)) lat = NaN;
+      if (!(lng >= -180 && lng <= 180)) lng = NaN;
+      if (lat === 0 && lng === 0) {
+        lat = NaN;
+        lng = NaN;
+      }
       let fonte = 'CEP · BrasilAPI';
 
       /* As coordenadas do CEP costumam ser do centro da cidade: busca a rua no OSM */
@@ -1498,7 +1663,10 @@
       const resposta = await fetchComTimeout(`https://photon.komoot.io/api/?q=${encodeURIComponent(texto)}&limit=5`);
       if (!resposta.ok) throw new Error('endereco');
       const dados = await resposta.json();
-      const features = (dados.features || []).filter((f) => f && f.geometry && f.properties);
+      /* O Photon é global: só aceita resultados do Brasil */
+      const features = (dados.features || []).filter(
+        (f) => f && f.geometry && f.properties && f.properties.countrycode === 'BR'
+      );
       if (!features.length) return null;
 
       const numeros = String(texto).match(/\b\d{1,5}\b/g);
@@ -1536,7 +1704,8 @@
         (!pedeRua ? features[0] : null);
       if (!feature) return null;
 
-      const [lng, lat] = feature.geometry.coordinates;
+      const [lng, lat] = feature.geometry.coordinates || [];
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
       const p = feature.properties || {};
       const rua = p.street ? `${p.street}${p.housenumber ? ', ' + p.housenumber : ''}` : p.name;
       const partes = [...new Set([rua, p.district, p.city, p.state].filter(Boolean))];
@@ -1599,22 +1768,29 @@
   async function atualizarLocal(campo) {
     const input = campo === 'origem' ? origemInput : destinoInput;
     const texto = input.value.trim();
+    /* Guarda global: a mensagem só é escrita pela busca mais recente, de qualquer campo */
+    const seqStatus = ++statusSeq;
 
     if (!texto) {
       locais[campo] = null;
-      localStatus.textContent = 'Digite cidade, bairro, rua ou CEP (ex.: 01001-000).';
-      localStatus.className = 'hint location-status';
+      if (campo === 'destino') gpsDest.style.display = 'none';
+      if (seqStatus === statusSeq) {
+        localStatus.textContent = 'Digite cidade, bairro, rua ou CEP (ex.: 01001-000).';
+        localStatus.className = 'hint location-status';
+      }
       atualizarViagem();
       return;
     }
 
     const seqBusca = ++localBuscaSeq[campo];
-    localStatus.textContent = `Buscando ${campo}…`;
-    localStatus.className = 'hint location-status';
+    if (seqStatus === statusSeq) {
+      localStatus.textContent = `Buscando ${campo}…`;
+      localStatus.className = 'hint location-status';
+    }
     const resultado = await resolverLocal(texto);
     if (seqBusca !== localBuscaSeq[campo]) return;
     if (input.value.trim() !== texto) {
-      if (localStatus.textContent === `Buscando ${campo}…`) {
+      if (seqStatus === statusSeq && localStatus.textContent === `Buscando ${campo}…`) {
         const atual = input.value.trim();
         localStatus.textContent = atual
           ? `Endereço alterado para "${atual}": pressione Enter para buscar.`
@@ -1625,24 +1801,29 @@
     }
 
     locais[campo] = resultado ? { ...resultado, query: texto } : null;
-    if (campo === 'destino') reiniciarGpsPercurso();
+    if (campo === 'destino') {
+      reiniciarGpsPercurso();
+      gpsDest.style.display = locais.destino ? '' : 'none';
+    }
 
-    if (resultado) {
-      localStatus.textContent = `${campo === 'origem' ? 'Origem' : 'Destino'}: ${resultado.label} · ${resultado.fonte}`;
-      localStatus.className = 'hint location-status is-ok';
-    } else {
-      localStatus.textContent = navigator.onLine
-        ? pareceEndereco(texto)
-          ? 'Não encontrei esse endereço; informe cidade, bairro ou um endereço mais simples.'
-          : `Não encontrei "${texto}". Inclua a cidade ou tente um CEP.`
-        : `Sem conexão e não encontrei "${texto}" na base. Conecte-se ou digite uma cidade da lista.`;
-      localStatus.className = 'hint location-status is-error';
+    if (seqStatus === statusSeq) {
+      if (resultado) {
+        localStatus.textContent = `${campo === 'origem' ? 'Origem' : 'Destino'}: ${resultado.label} · ${resultado.fonte}`;
+        localStatus.className = 'hint location-status is-ok';
+      } else {
+        localStatus.textContent = navigator.onLine
+          ? pareceEndereco(texto)
+            ? 'Não encontrei esse endereço; informe cidade, bairro ou um endereço mais simples.'
+            : `Não encontrei "${texto}". Inclua a cidade ou tente um CEP.`
+          : `Sem conexão e não encontrei "${texto}" na base. Conecte-se ou digite uma cidade da lista.`;
+        localStatus.className = 'hint location-status is-error';
+      }
     }
 
     atualizarViagem();
   }
 
-  function atualizarLinkMapa(origem = locais.origem, destino = locais.destino) {
+  function atualizarLinkMapa(origem = localAtual('origem'), destino = localAtual('destino')) {
     const pronto = Boolean(origem && destino);
     if (pronto) {
       gpsMaps.href = `https://www.google.com/maps/dir/?api=1&origin=${origem.lat},${origem.lng}&destination=${destino.lat},${destino.lng}&travelmode=driving`;
@@ -1662,12 +1843,10 @@
 
   const cacheRotas = new Map();
   const rotasEmAndamento = new Set();
-  let rotaSeq = 0;
 
   async function buscarRota(origem, destino, chave) {
     if (cacheRotas.has(chave) || rotasEmAndamento.has(chave)) return;
     rotasEmAndamento.add(chave);
-    const seq = ++rotaSeq;
 
     try {
       const url = `https://router.project-osrm.org/route/v1/driving/${origem.lng},${origem.lat};${destino.lng},${destino.lat}?overview=false`;
@@ -1681,7 +1860,8 @@
         distancia: rota.distance / 1000,
         duracao: Number.isFinite(rota.duration) ? rota.duration / 60 : 0,
       });
-      if (seq === rotaSeq) atualizarViagem();
+      /* O cache já evita novo fetch: repinta mesmo se outra rota começou depois */
+      atualizarViagem();
     } catch {
       /* falha transitória: não guarda no cache para tentar de novo na próxima atualização */
     } finally {
@@ -1694,25 +1874,35 @@
     garantirOpcoes();
 
     const veiculo = estado.veiculo;
-    const origem = locais.origem;
-    const destino = locais.destino;
+    /* Só usa o local resolvido se ele ainda corresponde ao texto atual do campo */
+    const origem = localAtual('origem');
+    const destino = localAtual('destino');
 
     const mostrarVazio = (mensagem) => {
       tripEmpty.hidden = false;
       tripContent.hidden = true;
       tripEmptyText.textContent = mensagem;
+      tripLive.textContent = mensagem;
     };
 
     if (!veiculo) {
-      mostrarVazio('Escolha o veículo e a cidade na calculadora acima para liberar a viagem.');
+      mostrarVazio('Falta escolher o veículo na calculadora acima.');
+      return;
+    }
+    if (!estado.cidade) {
+      mostrarVazio('Falta escolher a cidade na calculadora acima (preços e temperatura).');
       return;
     }
     if (!estado.opcoes.length) {
-      mostrarVazio('Informe os preços e calcule o combustível na calculadora acima.');
+      mostrarVazio('Falta calcular o combustível: informe os preços na calculadora acima.');
       return;
     }
-    if (!origem || !destino) {
-      mostrarVazio('Informe origem e destino acima: cidade, bairro, rua ou CEP.');
+    if (!origem) {
+      mostrarVazio('Falta informar a origem da viagem (cidade, bairro, rua ou CEP).');
+      return;
+    }
+    if (!destino) {
+      mostrarVazio('Falta informar o destino da viagem (cidade, bairro, rua ou CEP).');
       return;
     }
 
@@ -1729,18 +1919,42 @@
     const avisoProximos = distReta < 0.5 ? ' · origem e destino muito próximos: confira os endereços' : '';
 
     const idaVolta = idaVoltaCheckbox.checked;
+    if (
+      !Number.isFinite(origem.lat) ||
+      !Number.isFinite(origem.lng) ||
+      !Number.isFinite(destino.lat) ||
+      !Number.isFinite(destino.lng)
+    ) {
+      mostrarVazio('Não foi possível obter as coordenadas dos endereços: ajuste origem ou destino.');
+      return;
+    }
     const chaveRota = `${origem.lat.toFixed(5)},${origem.lng.toFixed(5)};${destino.lat.toFixed(5)},${destino.lng.toFixed(5)}`;
     const rota = cacheRotas.get(chaveRota) || null;
     if (!cacheRotas.has(chaveRota)) buscarRota(origem, destino, chaveRota);
 
     const distanciaBase = rota ? rota.distancia : distReta * 1.3;
-    const distancia = Math.max(1, Math.round(distanciaBase * (idaVolta ? 2 : 1)));
+    const distanciaExata = Math.max(1, distanciaBase * (idaVolta ? 2 : 1));
+    const distancia = Math.round(distanciaExata);
     const margem = Number(margemSelect.value) || 0;
+    /* Cidade de origem/destino (prefere destino) para usar os preços locais */
+    const textoCidade = (local) =>
+      local ? (local.label || local.curto || local.query || '').trim().toLowerCase() : '';
+    const casarCidade = (texto) =>
+      texto
+        ? Object.keys(CIDADES).find(
+            (nome) =>
+              texto === nome.toLowerCase() ||
+              texto.startsWith(`${nome.toLowerCase()},`) ||
+              texto.startsWith(`${nome.toLowerCase()} `)
+          ) || null
+        : null;
+    const cidadeViagem = casarCidade(textoCidade(destino)) || casarCidade(textoCidade(origem));
 
     const ranking = estado.opcoes
       .map((o) => {
-        const litrosOpcao = (distancia / o.kmlEstrada) * (1 + margem);
-        return { ...o, litrosOpcao, custoOpcao: litrosOpcao * o.preco };
+        const litrosOpcao = (distanciaExata / o.kmlEstrada) * (1 + margem);
+        const precoOpcao = cidadeViagem ? CIDADES[cidadeViagem].precos[o.key] ?? o.preco : o.preco;
+        return { ...o, litrosOpcao, precoOpcao, custoOpcao: litrosOpcao * precoOpcao };
       })
       .sort((a, b) => a.custoOpcao - b.custoOpcao);
 
@@ -1751,16 +1965,20 @@
     }
     const opcao = ranking.find((o) => o.key === combustivelViagemSelect.value) || melhorViagem;
 
-    const litros = distancia / opcao.kmlEstrada;
+    const preco = cidadeViagem ? CIDADES[cidadeViagem].precos[opcao.key] ?? opcao.preco : opcao.preco;
+    const litros = distanciaExata / opcao.kmlEstrada;
     const litrosRecomendados = litros * (1 + margem);
-    const custo = litrosRecomendados * opcao.preco;
-    const custoKm = custo / distancia;
+    const custo = litrosRecomendados * preco;
+    const custoKm = custo / distanciaExata;
 
+    /* Unidades do combustível escolhido: GNV usa o cilindro estimado, não o tanque de gasolina */
+    const unidade = unidadeCombustivel(opcao.key);
+    const capacidadeTanque = opcao.key === 'gnv' ? veiculo.tanque * 0.16 : veiculo.tanque;
     /* Paradas seguindo o percurso: o tanque limita cada parada, não o total abastecido */
-    const capacidadeUtil = veiculo.tanque * 0.85;
-    const paradas = Math.max(1, Math.ceil(litrosRecomendados / capacidadeUtil));
-    const ultimaParada = litrosRecomendados - (paradas - 1) * capacidadeUtil;
-    const pctUltimaParada = Math.min(100, Math.round((ultimaParada / veiculo.tanque) * 100));
+    const capacidadeUtil = capacidadeTanque * 0.85;
+    const paradas = Math.max(0, Math.ceil(litrosRecomendados / capacidadeUtil) - 1);
+    const ultimaParada = litrosRecomendados - paradas * capacidadeUtil;
+    const pctUltimaParada = Math.min(100, Math.round((ultimaParada / capacidadeTanque) * 100));
 
     tripBest.textContent = `melhor: ${melhorViagem.nome} · ${fmtBRL(melhorViagem.custoOpcao)}`;
     tripCompareList.innerHTML = ranking
@@ -1768,7 +1986,7 @@
         (o, indice) => `
         <li class="trip-fuel-row${indice === 0 ? ' is-best' : ''}" style="--c:${o.cor}">
           <span class="fuel-dot"></span>
-          <span class="trip-fuel-name"><strong>${o.nome}</strong><small>${fmtNum(o.litrosOpcao)} L</small></span>
+          <span class="trip-fuel-name"><strong>${o.nome}</strong><small>${fmtNum(o.litrosOpcao)} ${unidadeCombustivel(o.key).volume}</small></span>
           <span class="trip-fuel-cost">${fmtBRL(o.custoOpcao)}</span>
         </li>`
       )
@@ -1781,31 +1999,34 @@
     tripDist.textContent = `${distancia.toLocaleString('pt-BR')} km`;
 
     tripFuelName.textContent = opcao.nome;
-    tripLitros.textContent = `${fmtNum(litrosRecomendados)} L`;
-    tripLitrosDetalhe.textContent = `${distancia.toLocaleString('pt-BR')} km ÷ ${fmtNum(opcao.kmlEstrada)} km/l na estrada + ${Math.round(margem * 100)}% de margem`;
+    tripLitros.textContent = `${fmtNum(litrosRecomendados)} ${unidade.volume}`;
+    tripLitrosDetalhe.textContent = `${distancia.toLocaleString('pt-BR')} km ÷ ${fmtNum(opcao.kmlEstrada)} ${unidade.consumo} na estrada + ${Math.round(margem * 100)}% de margem`;
     tripCusto.textContent = fmtBRL(custo);
-    tripCustoDetalhe.textContent = `${fmtBRL(opcao.preco)}/L · ${fmtBRL(custoKm, 3)}/km${
+    tripCustoDetalhe.textContent = `${fmtBRL(preco)}/${unidade.volume} · ${fmtBRL(custoKm, 3)}/km${
       opcao.key === melhorViagem.key ? ' · melhor opção' : ` · a melhor é ${melhorViagem.nome}`
     }`;
 
-    tankCapacity.textContent = `${veiculo.tanque} L`;
-    tankPct.textContent = paradas === 1 ? `${pctUltimaParada}% do tanque` : `${paradas} paradas`;
+    tankCapacity.textContent = `${fmtNum(capacidadeTanque)} ${unidade.volume}${opcao.key === 'gnv' ? ' (estimativa)' : ''}`;
+    tankPct.textContent = `${pctUltimaParada}% do tanque`;
     tankFill.style.width = `${pctUltimaParada}%`;
-    tripAbastecimentos.textContent = `${fmtNum(litrosRecomendados)} L no percurso · ${
-      paradas === 1
-        ? `1 parada de ${fmtNum(litrosRecomendados)} L`
-        : `${paradas} paradas de até ${fmtNum(capacidadeUtil)} L (última de ${fmtNum(ultimaParada)} L)`
-    } · tanque de ${veiculo.tanque} L · ${fmtNum(litros)} L sem margem`;
+    tankFill.setAttribute('aria-valuenow', String(pctUltimaParada));
+    tripAbastecimentos.textContent = `${fmtNum(litrosRecomendados)} ${unidade.volume} no percurso · ${
+      paradas === 0
+        ? 'o tanque cobre a viagem'
+        : paradas === 1
+          ? `1 parada de até ${fmtNum(capacidadeUtil)} ${unidade.volume}`
+          : `${paradas} paradas de até ${fmtNum(capacidadeUtil)} ${unidade.volume} (última de ${fmtNum(ultimaParada)} ${unidade.volume})`
+    } · tanque de ${fmtNum(capacidadeTanque)} ${unidade.volume} · ${fmtNum(litros)} ${unidade.volume} sem margem`;
 
     const fonteRota = rota
       ? `Rota real por estrada (OSRM)${rota.duracao ? ` · ~${fmtDuracao((rota.duracao * (idaVolta ? 2 : 1)) / 60)}` : ''}`
-      : `Estimativa: ${Math.round(distReta)} km em linha reta × 1,3`;
+      : `Estimativa: ${Math.round(distReta * (idaVolta ? 2 : 1))} km em linha reta × 1,3`;
 
-    tripNote.textContent = `${fonteRota}${idaVolta ? ' · ida e volta' : ''} · ${fmtNum(opcao.kmlEstrada)} km/l na estrada com ${opcao.nome}${
+    tripNote.textContent = `${fonteRota}${idaVolta ? ' · ida e volta' : ''} · ${fmtNum(opcao.kmlEstrada)} ${unidade.consumo} na estrada com ${opcao.nome}${
       opcao.key === melhorViagem.key ? '' : ` · melhor opção: ${melhorViagem.nome}`
-    }${avisoProximos}.`;
+    }${cidadeViagem ? ` · preços: ${cidadeViagem} (${CIDADES[cidadeViagem].uf})` : ''}${avisoProximos}.`;
 
-    tripLive.textContent = `Viagem de ${distancia} km. ${opcao.nome}: ${fmtNum(litrosRecomendados)} litros, ${fmtBRL(custo)}. Melhor opção: ${melhorViagem.nome}.`;
+    tripLive.textContent = `Viagem de ${distancia} km. ${opcao.nome}: ${fmtNum(litrosRecomendados)} ${unidade.volume === 'm³' ? 'm³' : 'litros'}, ${fmtBRL(custo)}. Melhor opção: ${melhorViagem.nome}.`;
 
     tripEmpty.hidden = true;
     tripContent.hidden = false;
@@ -1841,7 +2062,15 @@
     const local = locais.origem;
     locais.origem = locais.destino;
     locais.destino = local;
+    /* Descarta buscas em voo e timers de CEP pendentes dos dois campos trocados */
+    localBuscaSeq.origem++;
+    localBuscaSeq.destino++;
+    clearTimeout(cepTimers.origem);
+    clearTimeout(cepTimers.destino);
+    cepTimers.origem = null;
+    cepTimers.destino = null;
     reiniciarGpsPercurso();
+    gpsDest.style.display = locais.destino ? '' : 'none';
     atualizarViagem();
   });
 
@@ -1852,8 +2081,10 @@
   let gpsWatch = null;
   let gpsInicial = null;
   let gpsUltima = null;
+  let gpsPercorrido = 0;
   let gpsInicioTempo = null;
   let gpsUltimoErro = null;
+  let gpsStatusTexto = null;
   let wakeLock = null;
 
   async function solicitarWakeLock() {
@@ -1883,6 +2114,9 @@
   });
 
   function setGpsStatus(mensagem, erro = false) {
+    /* G18: a região aria-live não é reescrita a cada fix se o texto não mudou */
+    if (mensagem === gpsStatusTexto && gpsStatus.classList.contains('is-error') === erro) return;
+    gpsStatusTexto = mensagem;
     gpsStatus.textContent = mensagem;
     gpsStatus.classList.toggle('is-error', erro);
   }
@@ -1898,18 +2132,26 @@
     gpsTraveled.textContent = '0 km';
     gpsEta.textContent = '—';
     gpsProgressFill.style.width = '0%';
+    gpsProgressFill.setAttribute('aria-valuenow', '0');
     gpsHeading.textContent = 'Rumo: —';
+    gpsArrow.hidden = false;
     gpsArrow.style.transform = 'rotate(0deg)';
     gpsInstruction.textContent = 'Escolha a viagem e ative o GPS para começar.';
     gpsNeedle.setAttribute('transform', 'rotate(0 100 100)');
     gpsDest.setAttribute('transform', 'rotate(0 100 100)');
+    gpsDest.style.display = 'none';
   }
 
   function reiniciarGpsPercurso() {
     if (gpsWatch === null) return;
     gpsInicial = null;
     gpsUltima = null;
+    gpsPercorrido = 0;
     gpsInicioTempo = Date.now();
+    gpsProgressFill.style.width = '0%';
+    gpsProgressFill.setAttribute('aria-valuenow', '0');
+    gpsTraveled.textContent = '0 km';
+    gpsEta.textContent = '—';
   }
 
   function pararGps(mensagem = 'GPS parado.') {
@@ -1917,10 +2159,13 @@
     gpsWatch = null;
     gpsInicial = null;
     gpsUltima = null;
+    gpsPercorrido = 0;
     gpsInicioTempo = null;
     resetGpsBotoes();
     resetGpsLeituras();
     setGpsStatus(mensagem);
+    liberarWakeLock();
+    atualizarLinkMapa();
   }
 
   gpsStart.addEventListener('click', () => {
@@ -1958,23 +2203,26 @@
 
     const { latitude, longitude, speed, heading, accuracy } = pos.coords;
     const atual = { lat: latitude, lng: longitude };
-    const restante = haversine(atual, destino) * 1.3;
+    const restante = haversine(atual, destino);
 
     if (gpsInicial === null) gpsInicial = restante;
     const percorrido = Math.max(0, gpsInicial - restante);
     const progresso = gpsInicial > 0 ? Math.min(100, (percorrido / gpsInicial) * 100) : 0;
 
-    const rumo =
+    const rumoReal =
       heading !== null && Number.isFinite(heading)
         ? heading
         : gpsUltima
           ? bearing(gpsUltima, atual)
-          : bearing(atual, destino);
+          : null;
+    const rumo = rumoReal !== null ? rumoReal : bearing(atual, destino);
+    if (gpsUltima) gpsPercorrido += haversine(gpsUltima, atual);
     gpsUltima = atual;
 
     const bearingDestino = bearing(atual, destino);
-    gpsNeedle.setAttribute('transform', `rotate(${normalizar(rumo)} 100 100)`);
+    if (rumoReal !== null) gpsNeedle.setAttribute('transform', `rotate(${normalizar(rumoReal)} 100 100)`);
     gpsDest.setAttribute('transform', `rotate(${normalizar(bearingDestino)} 100 100)`);
+    gpsDest.style.display = '';
 
     const velocidade = speed !== null && Number.isFinite(speed) ? Math.max(0, speed * 3.6) : null;
     const horasDecorridas = gpsInicioTempo ? (Date.now() - gpsInicioTempo) / 3600000 : 0;
@@ -1984,22 +2232,26 @@
     const delta = deltaRumo(rumo, bearingDestino);
 
     gpsSpeed.textContent = velocidade === null ? '— km/h' : `${Math.round(velocidade)} km/h`;
-    gpsRemaining.textContent = `${fmtNum(restante, 0)} km`;
-    gpsTraveled.textContent = `${fmtNum(percorrido, 1)} km`;
+    gpsRemaining.textContent = `${fmtNum(restante, restante < 10 ? 1 : 0)} km`;
+    gpsTraveled.textContent = `${fmtNum(gpsPercorrido, 1)} km`;
     gpsEta.textContent = fmtDuracao(restante / velocidadeBase);
     gpsProgressFill.style.width = `${progresso}%`;
-    gpsHeading.textContent = `Rumo: ${pontoCardeal(rumo)}`;
-    gpsArrow.style.transform = `rotate(${delta}deg)`;
+    gpsProgressFill.setAttribute('aria-valuenow', String(Math.round(progresso)));
+    gpsHeading.textContent = rumoReal !== null ? `Rumo: ${pontoCardeal(rumoReal)}` : 'Rumo indisponível';
+    gpsArrow.hidden = rumoReal === null;
+    gpsArrow.style.transform = rumoReal !== null ? `rotate(${delta}deg)` : 'rotate(0deg)';
 
-    const absoluto = Math.abs(delta);
-    gpsInstruction.textContent =
-      absoluto <= 12
-        ? 'Siga em frente, o destino está à sua frente.'
-        : absoluto > 160
-          ? 'Você está de costas para o destino: procure um retorno.'
-          : delta > 0
-            ? 'Vire à direita para apontar ao destino.'
-            : 'Vire à esquerda para apontar ao destino.';
+    if (rumoReal !== null) {
+      const absoluto = Math.abs(delta);
+      gpsInstruction.textContent =
+        absoluto <= 12
+          ? 'Siga em frente, o destino está à sua frente.'
+          : absoluto > 160
+            ? 'Você está de costas para o destino: procure um retorno.'
+            : delta > 0
+              ? 'Vire à direita para apontar ao destino.'
+              : 'Vire à esquerda para apontar ao destino.';
+    }
 
     atualizarLinkMapa({ lat: latitude, lng: longitude }, destino);
     setGpsStatus(`Sinal ativo · precisão de ±${Math.round(accuracy)} m · destino: ${destino.curto}.`);
@@ -2033,6 +2285,7 @@
     gpsUltimoErro = null;
     liberarWakeLock();
     resetGpsBotoes();
+    resetGpsLeituras();
     setGpsStatus(mensagem, true);
   }
 
