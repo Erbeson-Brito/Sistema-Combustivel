@@ -4,7 +4,8 @@
   window.__combustivelIniciado = true;
 
   /* =========================================================
-     Dados de referência (fictícios para demonstração)
+     Dados de referência (valores aproximados, sem data; usados
+     quando a API ao vivo não está disponível)
      ========================================================= */
 
   const CIDADES = {
@@ -351,7 +352,7 @@
 
   const origemInput = $('#origem');
   const destinoInput = $('#destino');
-  const listaSugestoes = $('#lista-lugares');
+  const sugestoesListas = { origem: $('#sugestoes-origem'), destino: $('#sugestoes-destino') };
   const localStatus = $('#local-status');
   const swapBtn = $('#swap-cidades');
   const manualToggle = $('#manual-toggle');
@@ -386,9 +387,6 @@
   const gpsStop = $('#gps-stop');
   const gpsMaps = $('#gps-maps');
   const gpsStatus = $('#gps-status');
-  const gpsNeedle = $('#compass-needle');
-  const gpsDest = $('#compass-dest');
-  const gpsHeading = $('#gps-heading');
   const gpsSpeed = $('#gps-speed');
   const gpsRemaining = $('#gps-remaining');
   const gpsTraveled = $('#gps-traveled');
@@ -446,11 +444,13 @@
   const tipoAtual = () => $('input[name="tipo"]:checked').value;
 
   /* Catálogo FIPE (todos os modelos do Brasil) com fallback para a base local */
-  const FIPE_API = 'https://parallelum.com.br/fipe/api/v1';
+  const FIPE_PROVEDORES = ['https://parallelum.com.br/fipe/api/v1', 'https://fipe.parallelum.com.br/api/v1'];
+  const BRASIL_API_FIPE = 'https://brasilapi.com.br/api/fipe';
   const FIPE_TIPO = { carro: 'carros', moto: 'motos', grande: 'caminhoes' };
   const cacheFipe = new Map();
-  const fipe = { ativo: false, indisponivel: false, marcas: [], modelos: [], marcaCodigo: null };
+  const fipe = { ativo: false, indisponivel: false, fonte: 'fipe', marcas: [], modelos: [], precos: [], marcaCodigo: null };
   let fipeSeq = 0;
+  let fipeProvedor = 0;
 
   const normalizarNome = (texto) =>
     texto
@@ -461,19 +461,45 @@
       .replace(/\s+/g, ' ')
       .trim();
 
+  const unicosPor = (lista, chave) => {
+    const vistos = new Set();
+    return lista.filter((item) => {
+      const valor = chave(item);
+      if (vistos.has(valor)) return false;
+      vistos.add(valor);
+      return true;
+    });
+  };
+
+  /* Fila de provedores com a mesma resposta da FIPE: se um cair, tenta o próximo e memoriza o saudável */
   async function fipeFetch(caminho) {
     if (cacheFipe.has(caminho)) return cacheFipe.get(caminho);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      const resposta = await fetch(`${FIPE_API}${caminho}`, { signal: controller.signal });
-      if (!resposta.ok) throw new Error('fipe');
-      const dados = await resposta.json();
-      cacheFipe.set(caminho, dados);
-      return dados;
-    } finally {
-      clearTimeout(timer);
+    let ultimoErro;
+    for (let tentativa = 0; tentativa < FIPE_PROVEDORES.length; tentativa++) {
+      const indice = (fipeProvedor + tentativa) % FIPE_PROVEDORES.length;
+      try {
+        const resposta = await fetchComTimeout(`${FIPE_PROVEDORES[indice]}${caminho}`, 8000);
+        if (!resposta.ok) throw new Error(`FIPE ${resposta.status}`);
+        const dados = await resposta.json();
+        fipeProvedor = indice;
+        cacheFipe.set(caminho, dados);
+        return dados;
+      } catch (erro) {
+        ultimoErro = erro;
+      }
     }
+    throw ultimoErro;
+  }
+
+  /* Provedor alternativo (BrasilAPI): formato próprio, normalizado por quem chama */
+  async function brasilApiFetch(caminho) {
+    const chave = `brasilapi:${caminho}`;
+    if (cacheFipe.has(chave)) return cacheFipe.get(chave);
+    const resposta = await fetchComTimeout(`${BRASIL_API_FIPE}${caminho}`, 8000);
+    if (!resposta.ok) throw new Error(`BrasilAPI ${resposta.status}`);
+    const dados = await resposta.json();
+    cacheFipe.set(chave, dados);
+    return dados;
   }
 
   function preencherMarcasLocais() {
@@ -518,15 +544,31 @@
     selectStatus.textContent = 'Conectando à Tabela FIPE…';
 
     try {
-      const marcas = await fipeFetch(`/${FIPE_TIPO[tipoAtual()]}/marcas`);
+      let marcas;
+      if (fipe.fonte === 'brasilapi') {
+        marcas = (await brasilApiFetch(`/marcas/v1/${FIPE_TIPO[tipoAtual()]}`)).map((marca) => ({
+          codigo: String(marca.valor),
+          nome: marca.nome,
+        }));
+      } else {
+        try {
+          marcas = await fipeFetch(`/${FIPE_TIPO[tipoAtual()]}/marcas`);
+        } catch {
+          marcas = (await brasilApiFetch(`/marcas/v1/${FIPE_TIPO[tipoAtual()]}`)).map((marca) => ({
+            codigo: String(marca.valor),
+            nome: marca.nome,
+          }));
+          fipe.fonte = 'brasilapi';
+        }
+      }
       if (seq !== fipeSeq) return;
       fipe.ativo = true;
-      fipe.marcas = marcas;
+      fipe.marcas = unicosPor(marcas, (marca) => normalizarNome(marca.nome));
       marcaSelect.innerHTML = '<option value="">Selecione…</option>';
-      marcas.forEach((marca) => addOption(marcaSelect, marca.nome, marca.nome));
+      fipe.marcas.forEach((marca) => addOption(marcaSelect, marca.nome, marca.nome));
       marcaSelect.disabled = false;
       fipeRetry.hidden = true;
-      selectStatus.textContent = `Tabela FIPE · ${marcas.length} marcas e todos os modelos do Brasil.`;
+      selectStatus.textContent = `Tabela FIPE${fipe.fonte === 'brasilapi' ? ' (via BrasilAPI)' : ''} · ${fipe.marcas.length} marcas e todos os modelos do Brasil.`;
     } catch {
       if (seq !== fipeSeq) return;
       fipe.indisponivel = true;
@@ -588,13 +630,15 @@
     manualFields.hidden = false;
     manualToggle.setAttribute('aria-expanded', 'true');
     manualFields.dataset.combustivel = dados.Combustivel || '';
-    $('#manual-marca').value = dados.Marca.slice(0, 24);
-    $('#manual-modelo').value = dados.Modelo.slice(0, 48);
-    $('#manual-ano').value = dados.AnoModelo;
+    $('#manual-marca').value = String(dados.Marca || marcaSelect.value || '').slice(0, 24);
+    $('#manual-modelo').value = String(dados.Modelo || '').slice(0, 48);
+    $('#manual-ano').value = dados.AnoModelo || '';
 
-    manualStatus.textContent = `Versão FIPE (${dados.Combustivel}) encontrada. Confira marca, modelo e ano e clique em gerar a ficha.`;
+    manualStatus.textContent = dados.Combustivel
+      ? `Versão FIPE (${dados.Combustivel}) encontrada. Confira marca, modelo e ano e clique em gerar a ficha.`
+      : 'Confira marca, modelo e ano e clique em gerar a ficha.';
     manualStatus.dataset.state = '';
-    $('#manual-marca').focus();
+    ($('#manual-ano').value ? $('#manual-marca') : $('#manual-ano')).focus();
   }
 
   const buscarVeiculo = () =>
@@ -697,15 +741,34 @@
     try {
       const marca = fipe.marcas.find((m) => m.nome === marcaSelect.value);
       fipe.marcaCodigo = marca ? marca.codigo : null;
-      const dados = await fipeFetch(`/${FIPE_TIPO[tipoAtual()]}/marcas/${fipe.marcaCodigo}/modelos`);
+      if (!fipe.marcaCodigo) throw new Error('marca sem código');
+      fipe.precos = [];
+      let modelos;
+      if (fipe.fonte === 'brasilapi') {
+        modelos = (await brasilApiFetch(`/veiculos/v1/${FIPE_TIPO[tipoAtual()]}/${fipe.marcaCodigo}`)).map((item) => ({
+          codigo: String(item.valor),
+          nome: item.modelo,
+        }));
+      } else {
+        try {
+          const dados = await fipeFetch(`/${FIPE_TIPO[tipoAtual()]}/marcas/${fipe.marcaCodigo}/modelos`);
+          modelos = dados.modelos;
+        } catch {
+          modelos = (await brasilApiFetch(`/veiculos/v1/${FIPE_TIPO[tipoAtual()]}/${fipe.marcaCodigo}`)).map((item) => ({
+            codigo: String(item.valor),
+            nome: item.modelo,
+          }));
+          fipe.fonte = 'brasilapi';
+        }
+      }
       if (seq !== fipeSeq) return;
-      fipe.modelos = dados.modelos;
+      fipe.modelos = unicosPor(modelos, (m) => String(m.codigo));
       modeloSelect.innerHTML = '<option value="">Selecione…</option>';
-      dados.modelos.forEach((m) => addOption(modeloSelect, m.codigo, m.nome));
+      fipe.modelos.forEach((m) => addOption(modeloSelect, m.codigo, m.nome));
       modeloSelect.disabled = false;
-      filtroModeloInput.hidden = dados.modelos.length <= 30;
+      filtroModeloInput.hidden = fipe.modelos.length <= 30;
       filtroModeloInput.value = '';
-      selectStatus.textContent = `${marcaSelect.value} · ${dados.modelos.length} modelos FIPE.`;
+      selectStatus.textContent = `${marcaSelect.value} · ${fipe.modelos.length} modelos FIPE${fipe.fonte === 'brasilapi' ? ' (via BrasilAPI)' : ''}.`;
     } catch {
       if (seq !== fipeSeq) return;
       fipe.indisponivel = true;
@@ -730,6 +793,30 @@
       if (veiculo) {
         for (let ano = veiculo.anos[1]; ano >= veiculo.anos[0]; ano--) addOption(anoSelect, String(ano), String(ano));
         anoSelect.disabled = false;
+      }
+      return;
+    }
+
+    if (fipe.fonte === 'brasilapi') {
+      try {
+        const precos = await brasilApiFetch(`/preco/v1/${modeloSelect.value}`);
+        if (seq !== fipeSeq) return;
+        fipe.precos = Array.isArray(precos) ? precos : [];
+        anoSelect.innerHTML = '<option value="">Selecione o ano</option>';
+        fipe.precos.forEach((preco, indice) =>
+          addOption(anoSelect, String(indice), `${preco.anoModelo} · ${preco.combustivel} · ${preco.valor}`)
+        );
+        anoSelect.disabled = fipe.precos.length === 0;
+      } catch {
+        if (seq !== fipeSeq) return;
+        fipe.precos = [];
+        const opcao = modeloSelect.options[modeloSelect.selectedIndex];
+        const nomeModelo = opcao ? opcao.textContent : '';
+        anoSelect.innerHTML = '<option value="">Selecione o ano</option>';
+        for (let ano = new Date().getFullYear() + 1; ano >= 1990; ano--) addOption(anoSelect, String(ano), String(ano));
+        anoSelect.disabled = false;
+        abrirManualParaFipe({ Marca: marcaSelect.value, Modelo: nomeModelo, AnoModelo: '', Combustivel: '' });
+        selectStatus.textContent = 'Preço FIPE indisponível no momento: escolha o ano e complete o cadastro manual.';
       }
       return;
     }
@@ -791,6 +878,7 @@
 
   fipeRetry.addEventListener('click', () => {
     fipe.indisponivel = false;
+    fipe.fonte = 'fipe';
     fipeRetry.hidden = true;
     carregarMarcas();
   });
@@ -813,6 +901,58 @@
       if (!permiteGnv) gnvCheckbox.checked = false;
 
       atualizarFicha();
+      limparResultado();
+      return;
+    }
+
+    if (fipe.fonte === 'brasilapi') {
+      const opcaoModelo = modeloSelect.options[modeloSelect.selectedIndex];
+      const nomeModelo = opcaoModelo ? opcaoModelo.textContent : '';
+      const preco = fipe.precos[Number(anoSelect.value)];
+      limparEstado();
+
+      if (!preco) {
+        abrirManualParaFipe({
+          Marca: marcaSelect.value,
+          Modelo: nomeModelo,
+          AnoModelo: Number(anoSelect.value),
+          Combustivel: '',
+        });
+        selectStatus.textContent = 'Preço FIPE indisponível: complete os dados no cadastro manual.';
+        return;
+      }
+
+      const detalhePreco = [preco.modelo, preco.anoModelo, preco.valor, preco.mesReferencia]
+        .filter(Boolean)
+        .join(' · ');
+      const local = encontrarVeiculoLocal(tipoAtual(), marcaSelect.value, preco.modelo, preco.combustivel);
+
+      if (local) {
+        estado.veiculo = local;
+        estado.ano = preco.anoModelo;
+        estado.versaoFipe = `${preco.modelo} · ${preco.combustivel}`;
+        estado.valorFipe = preco.valor;
+
+        const permiteGnv = Boolean(local.combustiveis.gasolina && local.tipo !== 'moto');
+        gnvRow.hidden = !permiteGnv;
+        gnvCheckbox.disabled = !permiteGnv;
+        precoInputs.gnv.closest('label').hidden = !permiteGnv;
+        if (!permiteGnv) gnvCheckbox.checked = false;
+
+        atualizarFicha();
+        selectStatus.textContent = `Tabela FIPE (BrasilAPI) · ${detalhePreco} · especificações compatíveis na base.`;
+      } else {
+        estado.veiculo = null;
+        estado.ano = preco.anoModelo;
+        abrirManualParaFipe({
+          Marca: marcaSelect.value,
+          Modelo: preco.modelo,
+          AnoModelo: preco.anoModelo,
+          Combustivel: preco.combustivel,
+        });
+        selectStatus.textContent = `Tabela FIPE (BrasilAPI) · ${detalhePreco} · complete os dados no cadastro manual.`;
+      }
+
       limparResultado();
       return;
     }
@@ -1047,9 +1187,15 @@
     return longa ? `${partes[2]}/${partes[1]}/${partes[0]}` : `${partes[2]}/${partes[1]}`;
   }
 
+  /* Faixa plausível para qualquer combustível (R$/litro ou R$/m³) */
+  const PRECO_MIN = 1.5;
+  const PRECO_MAX = 15;
+
   function precoValido(valor) {
     const numero = parsePreco(valor);
-    return Number.isFinite(numero) && numero > 0 ? numero : null;
+    if (!Number.isFinite(numero) || numero <= 0) return null;
+    /* fora da faixa plausível: melhor sem dado do que dado errado */
+    return numero >= PRECO_MIN && numero <= PRECO_MAX ? numero : null;
   }
 
   async function buscarPrecosAoVivoSemCache(uf) {
@@ -1058,17 +1204,20 @@
       if (!resposta.ok) throw new Error('sem resposta');
       const dados = await resposta.json();
       const estadoUf = dados?.estados?.[uf];
-      if (estadoUf) {
+      if (estadoUf && typeof estadoUf === 'object') {
         const precos = {};
         ['gasolina', 'etanol', 'diesel', 'gnv'].forEach((chave) => {
           const valor = precoValido(estadoUf[chave]);
           if (valor != null) precos[chave] = valor;
         });
         if (Object.keys(precos).length) {
+          const semana = dataAnp(dados.semana, false);
           return {
             precos,
-            fonte: `ANP (semana ${dataAnp(dados.semana, true)})`,
-            semana: dataAnp(dados.semana, false),
+            fonte: 'ANP',
+            semana,
+            /* ANP é a origem do dado; o acesso no navegador é via espelho comunitário (o portal oficial não tem CORS) */
+            rotulo: `ANP · média ${uf}${semana ? ` · semana ${semana}` : ' · sem data'} · espelho comunitário`,
             atualizado: true,
           };
         }
@@ -1087,7 +1236,15 @@
         if (valor != null) precos[chave] = valor;
       });
       if (Object.keys(precos).length) {
-        return { precos, fonte: 'CombustivelAPI', semana: '', atualizado: true };
+        const partes = String(dados?.data_coleta || '').slice(0, 10).split('-');
+        const data = partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : '';
+        return {
+          precos,
+          fonte: 'CombustivelAPI',
+          semana: '',
+          rotulo: `CombustivelAPI · ${uf}${data ? ` · coleta ${data}` : ''} · gasolina e diesel`,
+          atualizado: true,
+        };
       }
     } catch {
       /* mantém os preços de referência embutidos */
@@ -1100,7 +1257,12 @@
     const chave = String(uf || '').toUpperCase();
     if (!chave) return Promise.resolve(null);
     if (!precosAoVivoCache.has(chave)) {
-      precosAoVivoCache.set(chave, buscarPrecosAoVivoSemCache(chave));
+      const pedido = buscarPrecosAoVivoSemCache(chave).then((dados) => {
+        /* falha não fica em cache: a próxima cidade da UF tenta de novo */
+        if (!dados) precosAoVivoCache.delete(chave);
+        return dados;
+      });
+      precosAoVivoCache.set(chave, pedido);
     }
     return precosAoVivoCache.get(chave);
   }
@@ -1117,26 +1279,40 @@
     const cidadeMudou = ultimaCidadeComPrecos !== nomeCidade;
     ultimaCidadeComPrecos = nomeCidade;
 
+    const rotuloReferencia = () => {
+      priceOrigin.textContent = `${nomeCidade} · valores de referência embutidos (sem data)`;
+    };
+
     buscarPrecosAoVivo(uf)
       .then((dados) => {
         if (req !== precosRequest || cidadeSelect.value !== nomeCidade) return;
         if (!dados) {
-          priceOrigin.textContent = `${nomeCidade} · referência`;
+          rotuloReferencia();
           return;
         }
+        const campos = Object.keys(precoInputs);
+        let confiaveis = 0;
         Object.entries(dados.precos).forEach(([chave, valor]) => {
           const input = precoInputs[chave];
           if (!input) return;
+          const referencia = cidade.precos?.[chave];
+          /* cross-check: divergência > 60% da referência indica dado corrompido (as referências embutidas são antigas) */
+          if (Number.isFinite(referencia) && referencia > 0
+            && Math.abs(valor - referencia) / referencia > 0.6) return;
+          confiaveis += 1;
           const podePreencher = input.value.trim() === '' || (cidadeMudou && input.value === snapshot[chave]);
           if (podePreencher) input.value = valor.toFixed(2).replace('.', ',');
         });
-        priceOrigin.textContent = dados.fonte.startsWith('ANP')
-          ? `ANP · média ${uf}${dados.semana ? ` · semana ${dados.semana}` : ''}`
-          : `CombustivelAPI · média ${uf}`;
+        if (!confiaveis) {
+          rotuloReferencia();
+          return;
+        }
+        const parcial = confiaveis < campos.length ? ' · parcial' : '';
+        priceOrigin.textContent = `${dados.rotulo || `média ${uf}`}${parcial}`;
         if (!resultContent.hidden || estado.opcoes.length) limparResultado();
       })
       .catch(() => {
-        if (req === precosRequest) priceOrigin.textContent = `${nomeCidade} · referência`;
+        if (req === precosRequest) rotuloReferencia();
       });
   }
 
@@ -1184,7 +1360,7 @@
     Object.entries(precoInputs).forEach(([chave, input]) => {
       input.value = cidade.precos[chave].toFixed(2).replace('.', ',');
     });
-    priceOrigin.textContent = `${nome} · referência`;
+    priceOrigin.textContent = `${nome} · valores de referência embutidos (sem data)`;
     atualizarTemperatura(nome);
     limparResultado();
     aplicarPrecosAoVivo(nome);
@@ -1526,11 +1702,9 @@
     return local && local.query === input.value.trim() ? local : null;
   };
 
-  nomesCidades.forEach((nome) => {
-    const option = document.createElement('option');
-    option.value = nome;
-    listaSugestoes.append(option);
-  });
+  /* Coordenada aproximada (centroide de cidade, bairro etc.) não serve para decidir que dois endereços são o mesmo ponto */
+  const localAproximado = (local) =>
+    Boolean(local) && /aproximad|centro da cidade|centroide|cidade da base/i.test(local.fonte || '');
 
   function atualizarVeiculoViagem() {
     const { veiculo, ano } = estado;
@@ -1600,62 +1774,98 @@
   };
 
   async function resolverCep(cep) {
+    const digitos = String(cep).replace(/\D/g, '');
+    if (!/^\d{8}$/.test(digitos)) return null;
+
+    /* BrasilAPI traz coordenadas quando existem; ViaCEP completa o endereço quando falta algo */
+    let dados = null;
     try {
-      const resposta = await fetchComTimeout(`https://brasilapi.com.br/api/cep/v2/${cep}`);
-      if (!resposta.ok) throw new Error('cep');
-      const dados = await resposta.json();
-      if (dados.erro) throw new Error('cep');
-
-      const coords = dados.location && dados.location.coordinates;
-      /* null/'' não podem virar 0: coordenada ausente fica NaN até o fallback da cidade */
-      const coordenada = (valor) => {
-        if (valor === null || valor === undefined || valor === '') return NaN;
-        const numero = Number(valor);
-        return Number.isFinite(numero) ? numero : NaN;
-      };
-      let lat = coordenada(coords && coords.latitude);
-      let lng = coordenada(coords && coords.longitude);
-      if (!(lat >= -90 && lat <= 90)) lat = NaN;
-      if (!(lng >= -180 && lng <= 180)) lng = NaN;
-      if (lat === 0 && lng === 0) {
-        lat = NaN;
-        lng = NaN;
-      }
-      let fonte = 'CEP · BrasilAPI';
-
-      /* As coordenadas do CEP costumam ser do centro da cidade: busca a rua no OSM */
-      if (dados.street) {
-        const endereco = await resolverEndereco(
-          [dados.street, dados.neighborhood, dados.city, dados.state].filter(Boolean).join(', ')
-        );
-        if (endereco) {
-          lat = endereco.lat;
-          lng = endereco.lng;
-          fonte = 'CEP + OpenStreetMap';
+      const resposta = await fetchComTimeout(`https://brasilapi.com.br/api/cep/v2/${digitos}`);
+      if (resposta.ok) {
+        const json = await resposta.json();
+        if (json && !json.erro && (json.street || json.city)) {
+          dados = {
+            street: json.street || '',
+            neighborhood: json.neighborhood || '',
+            city: json.city || '',
+            state: json.state || '',
+            coords: json.location && json.location.coordinates,
+          };
         }
       }
-
-      if ((!Number.isFinite(lat) || !Number.isFinite(lng)) && dados.city) {
-        const cidade = encontrarCidade(dados.city);
-        if (cidade) {
-          lat = cidade.lat;
-          lng = cidade.lng;
-          fonte = 'CEP · centro da cidade';
-        }
-      }
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-
-      const partes = [dados.street, dados.neighborhood, `${dados.city}/${dados.state}`].filter(Boolean);
-      return {
-        label: `${partes.join(' · ')} · CEP ${cep}`,
-        curto: dados.city || dados.neighborhood || cep,
-        lat,
-        lng,
-        fonte,
-      };
     } catch {
-      return null;
+      /* segue para o ViaCEP */
     }
+
+    if (!dados || !dados.city || !dados.street) {
+      try {
+        const resposta = await fetchComTimeout(`https://viacep.com.br/ws/${digitos}/json/`);
+        if (resposta.ok) {
+          const json = await resposta.json();
+          if (json && !json.erro && json.localidade) {
+            dados = {
+              street: (dados && dados.street) || json.logradouro || '',
+              neighborhood: (dados && dados.neighborhood) || json.bairro || '',
+              city: json.localidade,
+              state: json.uf || (dados && dados.state) || '',
+              coords: dados && dados.coords,
+            };
+          }
+        }
+      } catch {
+        /* sem rede: mantém o que a BrasilAPI tiver devolvido */
+      }
+    }
+    if (!dados) return null;
+
+    const coords = dados.coords;
+    /* null/'' não podem virar 0: coordenada ausente fica NaN até o fallback da cidade */
+    const coordenada = (valor) => {
+      if (valor === null || valor === undefined || valor === '') return NaN;
+      const numero = Number(valor);
+      return Number.isFinite(numero) ? numero : NaN;
+    };
+    let lat = coordenada(coords && coords.latitude);
+    let lng = coordenada(coords && coords.longitude);
+    if (!(lat >= -90 && lat <= 90)) lat = NaN;
+    if (!(lng >= -180 && lng <= 180)) lng = NaN;
+    if (lat === 0 && lng === 0) {
+      lat = NaN;
+      lng = NaN;
+    }
+    let fonte = 'CEP · BrasilAPI';
+
+    /* As coordenadas do CEP costumam ser do centro da cidade: busca a rua no OSM */
+    if (dados.street) {
+      const endereco = await resolverEndereco(
+        [dados.street, dados.neighborhood, dados.city, dados.state].filter(Boolean).join(', ')
+      );
+      if (endereco) {
+        lat = endereco.lat;
+        lng = endereco.lng;
+        fonte = 'CEP + OpenStreetMap';
+      }
+    }
+
+    /* Último recurso: centroide da cidade, deixando claro no rótulo que é aproximado */
+    if ((!Number.isFinite(lat) || !Number.isFinite(lng)) && dados.city) {
+      const cidade = encontrarCidade(dados.city);
+      if (cidade) {
+        lat = cidade.lat;
+        lng = cidade.lng;
+        fonte = 'CEP · local aproximado';
+      }
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+    const partes = [dados.street, dados.neighborhood, `${dados.city}/${dados.state}`].filter(Boolean);
+    return {
+      label: `${partes.join(' · ')} · CEP ${digitos}`,
+      curto: dados.city || dados.neighborhood || digitos,
+      lat,
+      lng,
+      fonte,
+    };
   }
 
   async function resolverEndereco(texto) {
@@ -1773,7 +1983,6 @@
 
     if (!texto) {
       locais[campo] = null;
-      if (campo === 'destino') gpsDest.style.display = 'none';
       if (seqStatus === statusSeq) {
         localStatus.textContent = 'Digite cidade, bairro, rua ou CEP (ex.: 01001-000).';
         localStatus.className = 'hint location-status';
@@ -1803,7 +2012,6 @@
     locais[campo] = resultado ? { ...resultado, query: texto } : null;
     if (campo === 'destino') {
       reiniciarGpsPercurso();
-      gpsDest.style.display = locais.destino ? '' : 'none';
     }
 
     if (seqStatus === statusSeq) {
@@ -1811,11 +2019,14 @@
         localStatus.textContent = `${campo === 'origem' ? 'Origem' : 'Destino'}: ${resultado.label} · ${resultado.fonte}`;
         localStatus.className = 'hint location-status is-ok';
       } else {
-        localStatus.textContent = navigator.onLine
-          ? pareceEndereco(texto)
-            ? 'Não encontrei esse endereço; informe cidade, bairro ou um endereço mais simples.'
-            : `Não encontrei "${texto}". Inclua a cidade ou tente um CEP.`
-          : `Sem conexão e não encontrei "${texto}" na base. Conecte-se ou digite uma cidade da lista.`;
+        const cepCompleto = /^\d{5}-?\d{3}$/.test(texto);
+        localStatus.textContent = !navigator.onLine
+          ? `Sem conexão e não encontrei "${texto}" na base. Conecte-se ou digite uma cidade da lista.`
+          : cepCompleto
+            ? 'CEP não encontrado: confira os 8 dígitos ou informe cidade, bairro ou rua.'
+            : pareceEndereco(texto)
+              ? 'Não encontrei esse endereço; informe cidade, bairro ou um endereço mais simples.'
+              : `Não encontrei "${texto}". Inclua a cidade ou tente um CEP.`;
         localStatus.className = 'hint location-status is-error';
       }
     }
@@ -1908,15 +2119,29 @@
 
     const distReta = haversine(origem, destino);
     const normalizarEndereco = (texto) => normalizarCidade(texto).replace(/[^a-z0-9]+/g, ' ').trim();
-    const mesmoEndereco =
-      normalizarEndereco(origem.query || origem.label || '') ===
-      normalizarEndereco(destino.query || destino.label || '');
-    /* Só bloqueia quando é realmente o mesmo ponto: menos de 50 m ou texto idêntico */
-    if (distReta < 0.05 || mesmoEndereco) {
+    const cepDoTexto = (local) => {
+      const achado = String(local.query || '').match(/(?:^|\D)(\d{5})-?(\d{3})(?:\D|$)/);
+      return achado ? achado[1] + achado[2] : null;
+    };
+    const cepOrigem = cepDoTexto(origem);
+    const cepDestino = cepDoTexto(destino);
+    const cepsDiferentes = Boolean(cepOrigem && cepDestino && cepOrigem !== cepDestino);
+    const mesmoCep = Boolean(cepOrigem && cepOrigem === cepDestino);
+    const textoOrigem = normalizarEndereco(origem.query || origem.label || '');
+    const textoDestino = normalizarEndereco(destino.query || destino.label || '');
+    const mesmoEndereco = Boolean(textoOrigem) && textoOrigem === textoDestino;
+    /* Coordenada idêntica só prova mesmo ponto quando não é aproximada (centroide de cidade) nos dois lados */
+    const mesmoPonto = distReta < 0.05 && !localAproximado(origem) && !localAproximado(destino);
+    /* Dois CEPs completos e diferentes nunca são bloqueados por colisão de coordenadas */
+    if (!cepsDiferentes && (mesmoCep || mesmoEndereco || mesmoPonto)) {
       mostrarVazio('Origem e destino são iguais: escolha outro endereço para calcular a viagem.');
       return;
     }
     const avisoProximos = distReta < 0.5 ? ' · origem e destino muito próximos: confira os endereços' : '';
+    const avisoAproximado =
+      localAproximado(origem) || localAproximado(destino)
+        ? ' · local aproximado (centro da cidade): a distância pode variar'
+        : '';
 
     const idaVolta = idaVoltaCheckbox.checked;
     if (
@@ -1933,10 +2158,10 @@
     if (!cacheRotas.has(chaveRota)) buscarRota(origem, destino, chaveRota);
 
     const distanciaBase = rota ? rota.distancia : distReta * 1.3;
-    const distanciaExata = Math.max(1, distanciaBase * (idaVolta ? 2 : 1));
-    const distancia = Math.round(distanciaExata);
+    /* Mínimo técnico só para evitar divisão por zero em percursos curtíssimos */
+    const distanciaExata = Math.max(0.1, distanciaBase * (idaVolta ? 2 : 1));
     const margem = Number(margemSelect.value) || 0;
-    /* Cidade de origem/destino (prefere destino) para usar os preços locais */
+    /* Cidade de origem/destino (prefere destino) apenas como referência regional na nota */
     const textoCidade = (local) =>
       local ? (local.label || local.curto || local.query || '').trim().toLowerCase() : '';
     const casarCidade = (texto) =>
@@ -1953,8 +2178,7 @@
     const ranking = estado.opcoes
       .map((o) => {
         const litrosOpcao = (distanciaExata / o.kmlEstrada) * (1 + margem);
-        const precoOpcao = cidadeViagem ? CIDADES[cidadeViagem].precos[o.key] ?? o.preco : o.preco;
-        return { ...o, litrosOpcao, precoOpcao, custoOpcao: litrosOpcao * precoOpcao };
+        return { ...o, litrosOpcao, precoOpcao: o.preco, custoOpcao: litrosOpcao * o.preco };
       })
       .sort((a, b) => a.custoOpcao - b.custoOpcao);
 
@@ -1965,7 +2189,7 @@
     }
     const opcao = ranking.find((o) => o.key === combustivelViagemSelect.value) || melhorViagem;
 
-    const preco = cidadeViagem ? CIDADES[cidadeViagem].precos[opcao.key] ?? opcao.preco : opcao.preco;
+    const preco = opcao.preco;
     const litros = distanciaExata / opcao.kmlEstrada;
     const litrosRecomendados = litros * (1 + margem);
     const custo = litrosRecomendados * preco;
@@ -1976,7 +2200,7 @@
     const capacidadeTanque = opcao.key === 'gnv' ? veiculo.tanque * 0.16 : veiculo.tanque;
     /* Paradas seguindo o percurso: o tanque limita cada parada, não o total abastecido */
     const capacidadeUtil = capacidadeTanque * 0.85;
-    const paradas = Math.max(0, Math.ceil(litrosRecomendados / capacidadeUtil) - 1);
+    const paradas = Math.max(0, Math.ceil((litrosRecomendados - capacidadeTanque) / capacidadeUtil));
     const ultimaParada = litrosRecomendados - paradas * capacidadeUtil;
     const pctUltimaParada = Math.min(100, Math.round((ultimaParada / capacidadeTanque) * 100));
 
@@ -1996,11 +2220,11 @@
     tripOrigem.title = origem.label || origem.curto;
     tripDestino.textContent = destino.label || destino.curto;
     tripDestino.title = destino.label || destino.curto;
-    tripDist.textContent = `${distancia.toLocaleString('pt-BR')} km`;
+    tripDist.textContent = `${fmtNum(distanciaExata)} km`;
 
     tripFuelName.textContent = opcao.nome;
     tripLitros.textContent = `${fmtNum(litrosRecomendados)} ${unidade.volume}`;
-    tripLitrosDetalhe.textContent = `${distancia.toLocaleString('pt-BR')} km ÷ ${fmtNum(opcao.kmlEstrada)} ${unidade.consumo} na estrada + ${Math.round(margem * 100)}% de margem`;
+    tripLitrosDetalhe.textContent = `${fmtNum(distanciaExata)} km ÷ ${fmtNum(opcao.kmlEstrada)} ${unidade.consumo} na estrada + ${Math.round(margem * 100)}% de margem`;
     tripCusto.textContent = fmtBRL(custo);
     tripCustoDetalhe.textContent = `${fmtBRL(preco)}/${unidade.volume} · ${fmtBRL(custoKm, 3)}/km${
       opcao.key === melhorViagem.key ? ' · melhor opção' : ` · a melhor é ${melhorViagem.nome}`
@@ -2024,9 +2248,9 @@
 
     tripNote.textContent = `${fonteRota}${idaVolta ? ' · ida e volta' : ''} · ${fmtNum(opcao.kmlEstrada)} ${unidade.consumo} na estrada com ${opcao.nome}${
       opcao.key === melhorViagem.key ? '' : ` · melhor opção: ${melhorViagem.nome}`
-    }${cidadeViagem ? ` · preços: ${cidadeViagem} (${CIDADES[cidadeViagem].uf})` : ''}${avisoProximos}.`;
+    }${cidadeViagem ? ` · média de ${cidadeViagem} (${CIDADES[cidadeViagem].uf}): ${fmtBRL(CIDADES[cidadeViagem].precos[opcao.key] ?? opcao.preco)}/${unidade.volume} (referência, não usada no cálculo)` : ''}${avisoProximos}${avisoAproximado}.`;
 
-    tripLive.textContent = `Viagem de ${distancia} km. ${opcao.nome}: ${fmtNum(litrosRecomendados)} ${unidade.volume === 'm³' ? 'm³' : 'litros'}, ${fmtBRL(custo)}. Melhor opção: ${melhorViagem.nome}.`;
+    tripLive.textContent = `Viagem de ${fmtNum(distanciaExata)} km. ${opcao.nome}: ${fmtNum(litrosRecomendados)} ${unidade.volume === 'm³' ? 'm³' : 'litros'}, ${fmtBRL(custo)}. Melhor opção: ${melhorViagem.nome}.`;
 
     tripEmpty.hidden = true;
     tripContent.hidden = false;
@@ -2039,21 +2263,221 @@
   [margemSelect, idaVoltaCheckbox].forEach((el) => el.addEventListener('change', atualizarViagem));
   formViagem.addEventListener('submit', (event) => event.preventDefault());
 
-  [origemInput, destinoInput].forEach((input) => {
-    const campo = input === origemInput ? 'origem' : 'destino';
+  /* ---------- Autocomplete de origem/destino (cidades da base + Photon) ---------- */
 
-    input.addEventListener('change', () => atualizarLocal(campo));
+  function criarAutocomplete(campo, input) {
+    const lista = sugestoesListas[campo];
+    const ac = { itens: [], ativo: -1, timer: null, controller: null };
+
+    const fechar = () => {
+      clearTimeout(ac.timer);
+      ac.timer = null;
+      if (ac.controller) ac.controller.abort();
+      ac.controller = null;
+      ac.itens = [];
+      ac.ativo = -1;
+      lista.hidden = true;
+      lista.textContent = '';
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    };
+
+    const ativar = (indice) => {
+      if (!ac.itens.length) return;
+      ac.ativo = (indice + ac.itens.length) % ac.itens.length;
+      Array.from(lista.children).forEach((li, i) => {
+        const ativo = i === ac.ativo;
+        li.classList.toggle('is-active', ativo);
+        li.setAttribute('aria-selected', String(ativo));
+      });
+      const atual = lista.children[ac.ativo];
+      if (atual) {
+        input.setAttribute('aria-activedescendant', atual.id);
+        atual.scrollIntoView({ block: 'nearest' });
+      }
+    };
+
+    const escolher = (indice) => {
+      const item = ac.itens[indice];
+      if (!item) return;
+      clearTimeout(ac.timer);
+      clearTimeout(cepTimers[campo]);
+      cepTimers[campo] = null;
+      input.value = item.value;
+      fechar();
+      if (item.local) {
+        /* Já resolvido na sugestão: grava direto para não refazer a busca */
+        localBuscaSeq[campo]++;
+        locais[campo] = { ...item.local, query: item.value };
+        statusSeq++;
+        localStatus.textContent = `${campo === 'origem' ? 'Origem' : 'Destino'}: ${item.local.label} · ${item.local.fonte}`;
+        localStatus.className = 'hint location-status is-ok';
+        if (campo === 'destino') {
+          reiniciarGpsPercurso();
+        }
+        atualizarViagem();
+      } else {
+        atualizarLocal(campo);
+      }
+    };
+
+    const render = () => {
+      lista.textContent = '';
+      ac.itens.forEach((item, indice) => {
+        const li = document.createElement('li');
+        li.id = `sugestao-${campo}-${indice}`;
+        li.className = 'autocomplete-item';
+        li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', 'false');
+
+        const titulo = document.createElement('span');
+        titulo.className = 'autocomplete-titulo';
+        titulo.textContent = item.value;
+        li.append(titulo);
+
+        if (item.detalhe) {
+          const detalhe = document.createElement('span');
+          detalhe.className = 'autocomplete-detalhe';
+          detalhe.textContent = item.detalhe;
+          li.append(detalhe);
+        }
+
+        /* pointerdown em vez de click: escolhe antes do blur do input */
+        li.addEventListener('pointerdown', (event) => {
+          event.preventDefault();
+          escolher(indice);
+        });
+        lista.append(li);
+      });
+      ac.ativo = -1;
+      lista.hidden = !ac.itens.length;
+      input.setAttribute('aria-expanded', String(Boolean(ac.itens.length)));
+      input.removeAttribute('aria-activedescendant');
+    };
+
+    const buscarPhoton = async (texto) => {
+      if (ac.controller) ac.controller.abort();
+      const controller = new AbortController();
+      ac.controller = controller;
+      try {
+        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(texto)}&limit=6&lat=-14.2&lon=-51.9`;
+        const resposta = await fetch(url, { signal: controller.signal });
+        if (!resposta.ok) return;
+        const dados = await resposta.json();
+        if (controller.signal.aborted) return;
+
+        /* O Photon é global: só aceita resultados do Brasil */
+        const features = (dados.features || []).filter(
+          (f) => f && f.geometry && f.properties && f.properties.countrycode === 'BR'
+        );
+        const vistos = new Set(ac.itens.map((item) => item.value.toLowerCase()));
+        features.forEach((f) => {
+          const [lng, lat] = f.geometry.coordinates || [];
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+          const p = f.properties || {};
+          const partes = [
+            ...new Set([p.name, p.street && p.street !== p.name ? p.street : null, p.district, p.city, p.state].filter(Boolean)),
+          ];
+          const valor = partes.join(', ');
+          if (!valor || vistos.has(valor.toLowerCase())) return;
+          vistos.add(valor.toLowerCase());
+          ac.itens.push({
+            value: valor,
+            detalhe: [p.city, p.state].filter(Boolean).join('/') || 'OpenStreetMap',
+            local: { label: valor, curto: p.city || p.name || texto, lat, lng, fonte: 'OpenStreetMap' },
+          });
+        });
+        if (ac.itens.length > 6) ac.itens.length = 6;
+        render();
+      } catch {
+        /* offline ou requisição cancelada: mantém as sugestões da base */
+      }
+    };
+
+    const atualizar = () => {
+      const texto = input.value.trim();
+      const alvo = normalizarCidade(texto);
+      if (texto.length < 3 || /^\d{5}-?\d{3}$/.test(texto) || localAtual(campo)) {
+        fechar();
+        return;
+      }
+
+      /* Cidades da base primeiro: instantâneas e sem rede; depois o Photon completa */
+      ac.itens = Object.keys(CIDADES)
+        .filter((nome) => normalizarCidade(nome).includes(alvo))
+        .sort((a, b) => {
+          const pa = normalizarCidade(a).startsWith(alvo) ? 0 : 1;
+          const pb = normalizarCidade(b).startsWith(alvo) ? 0 : 1;
+          return pa - pb || a.localeCompare(b, 'pt-BR');
+        })
+        .slice(0, 6)
+        .map((nome) => ({
+          value: nome,
+          detalhe: `${CIDADES[nome].uf} · cidade da base`,
+          local: {
+            label: `${nome} · ${CIDADES[nome].uf}`,
+            curto: nome,
+            lat: CIDADES[nome].lat,
+            lng: CIDADES[nome].lng,
+            fonte: 'cidade da base',
+          },
+        }));
+      render();
+      buscarPhoton(texto);
+    };
+
+    input.addEventListener('input', () => {
+      clearTimeout(ac.timer);
+      clearTimeout(cepTimers[campo]);
+      const texto = input.value.trim();
+      if (/^\d{5}-?\d{3}$/.test(texto)) {
+        fechar();
+        cepTimers[campo] = setTimeout(() => atualizarLocal(campo), 600);
+        return;
+      }
+      ac.timer = setTimeout(atualizar, 350);
+    });
+
     input.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (!ac.itens.length) return;
+        event.preventDefault();
+        const base = ac.ativo < 0 ? (event.key === 'ArrowDown' ? -1 : 0) : ac.ativo;
+        ativar(base + (event.key === 'ArrowDown' ? 1 : -1));
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (ac.itens.length) {
+          event.preventDefault();
+          fechar();
+        }
+        return;
+      }
       if (event.key === 'Enter') {
         event.preventDefault();
+        if (ac.ativo >= 0 && ac.itens[ac.ativo]) {
+          escolher(ac.ativo);
+          return;
+        }
+        fechar();
         atualizarLocal(campo);
       }
     });
-    input.addEventListener('input', () => {
-      clearTimeout(cepTimers[campo]);
-      if (/^\d{5}-?\d{3}$/.test(input.value.trim())) cepTimers[campo] = setTimeout(() => atualizarLocal(campo), 600);
+
+    /* change: só busca se o texto atual ainda não tem local resolvido */
+    input.addEventListener('change', () => {
+      if (localAtual(campo)) return;
+      atualizarLocal(campo);
     });
-  });
+    input.addEventListener('blur', () => fechar());
+
+    return { fechar };
+  }
+
+  const autocompletes = {
+    origem: criarAutocomplete('origem', origemInput),
+    destino: criarAutocomplete('destino', destinoInput),
+  };
 
   swapBtn.addEventListener('click', () => {
     const valor = origemInput.value;
@@ -2065,12 +2489,13 @@
     /* Descarta buscas em voo e timers de CEP pendentes dos dois campos trocados */
     localBuscaSeq.origem++;
     localBuscaSeq.destino++;
+    autocompletes.origem.fechar();
+    autocompletes.destino.fechar();
     clearTimeout(cepTimers.origem);
     clearTimeout(cepTimers.destino);
     cepTimers.origem = null;
     cepTimers.destino = null;
     reiniciarGpsPercurso();
-    gpsDest.style.display = locais.destino ? '' : 'none';
     atualizarViagem();
   });
 
@@ -2086,6 +2511,134 @@
   let gpsUltimoErro = null;
   let gpsStatusTexto = null;
   let wakeLock = null;
+  const gpsRecenter = $('#gps-recenter');
+  let gpsMapa = null;
+  let gpsSeguir = true;
+  const gpsRota = { geometry: [], steps: [], total: 0, cum: [], restante: null, percorrida: 0, fora: 0 };
+  const gpsCamadas = { rota: null, usuario: null, origem: null, destino: null };
+
+  function iconeUsuario() {
+    return L.divIcon({
+      className: 'gps-user-marker',
+      html: '<span class="gps-user-arrow" style="display:inline-block;transition:transform .3s ease">➤</span>',
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+    });
+  }
+
+  function garantirMapaGps() {
+    if (gpsMapa || !window.L) return gpsMapa;
+    const alvo = $('#gps-map');
+    if (!alvo) return null;
+    gpsMapa = L.map(alvo).setView([-15.78, -47.93], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(gpsMapa);
+    gpsMapa.on('dragstart', () => {
+      gpsSeguir = false;
+      if (gpsRecenter) gpsRecenter.hidden = false;
+    });
+    if (gpsRecenter) {
+      gpsRecenter.addEventListener('click', () => {
+        gpsSeguir = true;
+        gpsRecenter.hidden = true;
+        if (gpsCamadas.usuario) gpsMapa.setView(gpsCamadas.usuario.getLatLng(), 16);
+      });
+    }
+    return gpsMapa;
+  }
+
+  function projetarNaRota(lat, lng) {
+    const pontos = gpsRota.geometry;
+    const p = { lat, lng };
+    let acumulado = 0;
+    let melhor = null;
+    for (let i = 0; i < pontos.length - 1; i++) {
+      const a = { lat: pontos[i][0], lng: pontos[i][1] };
+      const b = { lat: pontos[i + 1][0], lng: pontos[i + 1][1] };
+      const comprimento = haversine(a, b);
+      const cosLat = Math.cos(rad(a.lat));
+      const ax = (b.lng - a.lng) * cosLat;
+      const ay = b.lat - a.lat;
+      const px = (lng - a.lng) * cosLat;
+      const py = lat - a.lat;
+      const denom = ax * ax + ay * ay;
+      const t = denom > 0 ? Math.max(0, Math.min(1, (px * ax + py * ay) / denom)) : 0;
+      const ponto = { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t };
+      const distancia = haversine(p, ponto);
+      if (!melhor || distancia < melhor.distancia) {
+        melhor = { distancia, percorrida: acumulado + comprimento * t, indiceSegmento: i };
+      }
+      acumulado += comprimento;
+    }
+    const total = gpsRota.total || acumulado * 1000;
+    const percorrida = melhor ? melhor.percorrida * 1000 : 0;
+    return {
+      percorrida,
+      restante: Math.max(0, total - percorrida),
+      distanciaRota: melhor ? melhor.distancia * 1000 : Infinity,
+      indiceSegmento: melhor ? melhor.indiceSegmento : 0,
+    };
+  }
+
+  async function carregarRotaGps(origemOverride = null) {
+    const mapa = garantirMapaGps();
+    if (!mapa || !locais.destino || (!locais.origem && !origemOverride)) return null;
+    const o = origemOverride ? { lat: origemOverride[0], lng: origemOverride[1] } : locais.origem;
+    const d = locais.destino;
+    const url = `https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`;
+    try {
+      const resposta = await fetchComTimeout(url);
+      if (!resposta.ok) return null;
+      const dados = await resposta.json();
+      const rota = dados.routes && dados.routes[0];
+      if (!rota || !rota.geometry || !Array.isArray(rota.geometry.coordinates)) return null;
+
+      gpsRota.geometry = rota.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+      gpsRota.steps = [];
+      gpsRota.cum = [];
+      let acumulada = 0;
+      (rota.legs || []).forEach((leg) => {
+        (leg.steps || []).forEach((passo) => {
+          const m = passo.maneuver || {};
+          const loc = Array.isArray(m.location) ? { lat: m.location[1], lng: m.location[0] } : null;
+          gpsRota.steps.push({
+            location: loc,
+            type: m.type || '',
+            modifier: m.modifier || '',
+            name: passo.name || '',
+            distance: passo.distance || 0,
+          });
+          gpsRota.cum.push(acumulada);
+          acumulada += passo.distance || 0;
+        });
+      });
+      gpsRota.total = Number.isFinite(rota.distance) ? rota.distance : acumulada;
+      gpsRota.duracao = Number.isFinite(rota.duration) ? rota.duration : 0;
+      gpsRota.restante = gpsRota.total;
+      gpsRota.percorrida = 0;
+      gpsRota.fora = 0;
+
+      if (gpsCamadas.rota) gpsCamadas.rota.setLatLngs(gpsRota.geometry).addTo(mapa);
+      else gpsCamadas.rota = L.polyline(gpsRota.geometry, { color: '#F25C1A', weight: 6, opacity: 0.9 }).addTo(mapa);
+
+      const pontoO = [o.lat, o.lng];
+      const pontoD = [d.lat, d.lng];
+      if (gpsCamadas.origem) gpsCamadas.origem.setLatLng(pontoO).addTo(mapa);
+      else gpsCamadas.origem = L.marker(pontoO, { title: 'Origem' }).addTo(mapa);
+      if (gpsCamadas.destino) gpsCamadas.destino.setLatLng(pontoD).addTo(mapa);
+      else gpsCamadas.destino = L.marker(pontoD, { title: 'Destino' }).addTo(mapa);
+      if (!gpsCamadas.usuario) {
+        gpsCamadas.usuario = L.marker(pontoO, { icon: iconeUsuario(), zIndexOffset: 1000, title: 'Sua posição' }).addTo(mapa);
+      }
+
+      if (gpsRota.geometry.length > 1) mapa.fitBounds(L.latLngBounds(gpsRota.geometry).pad(0.1));
+      return gpsRota;
+    } catch {
+      return null;
+    }
+  }
 
   async function solicitarWakeLock() {
     if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || wakeLock) return;
@@ -2133,13 +2686,9 @@
     gpsEta.textContent = '—';
     gpsProgressFill.style.width = '0%';
     gpsProgressFill.setAttribute('aria-valuenow', '0');
-    gpsHeading.textContent = 'Rumo: —';
     gpsArrow.hidden = false;
     gpsArrow.style.transform = 'rotate(0deg)';
     gpsInstruction.textContent = 'Escolha a viagem e ative o GPS para começar.';
-    gpsNeedle.setAttribute('transform', 'rotate(0 100 100)');
-    gpsDest.setAttribute('transform', 'rotate(0 100 100)');
-    gpsDest.style.display = 'none';
   }
 
   function reiniciarGpsPercurso() {
@@ -2166,6 +2715,7 @@
     setGpsStatus(mensagem);
     liberarWakeLock();
     atualizarLinkMapa();
+    if (gpsRecenter) gpsRecenter.hidden = true;
   }
 
   gpsStart.addEventListener('click', () => {
@@ -2182,6 +2732,11 @@
     gpsUltima = null;
     gpsInicioTempo = Date.now();
     gpsUltimoErro = null;
+    try {
+      if (garantirMapaGps()) carregarRotaGps();
+    } catch {
+      /* mapa/rota são opcionais: o GPS segue no comportamento de fallback */
+    }
     gpsStart.hidden = true;
     gpsStop.hidden = false;
     setGpsStatus('Ativando GPS… aguardando sinal.');
@@ -2219,10 +2774,18 @@
     if (gpsUltima) gpsPercorrido += haversine(gpsUltima, atual);
     gpsUltima = atual;
 
+    if (gpsRota.geometry.length && gpsMapa) {
+      if (!gpsCamadas.usuario) {
+        gpsCamadas.usuario = L.marker([atual.lat, atual.lng], { icon: iconeUsuario(), zIndexOffset: 1000 }).addTo(gpsMapa);
+      } else {
+        gpsCamadas.usuario.setLatLng([atual.lat, atual.lng]);
+      }
+      const seta = gpsCamadas.usuario.getElement() && gpsCamadas.usuario.getElement().querySelector('.gps-user-arrow');
+      if (seta) seta.style.transform = `rotate(${heading !== null && Number.isFinite(heading) ? normalizar(heading) : 0}deg)`;
+      if (gpsSeguir) gpsMapa.setView([atual.lat, atual.lng], 16);
+    }
+
     const bearingDestino = bearing(atual, destino);
-    if (rumoReal !== null) gpsNeedle.setAttribute('transform', `rotate(${normalizar(rumoReal)} 100 100)`);
-    gpsDest.setAttribute('transform', `rotate(${normalizar(bearingDestino)} 100 100)`);
-    gpsDest.style.display = '';
 
     const velocidade = speed !== null && Number.isFinite(speed) ? Math.max(0, speed * 3.6) : null;
     const horasDecorridas = gpsInicioTempo ? (Date.now() - gpsInicioTempo) / 3600000 : 0;
@@ -2232,29 +2795,92 @@
     const delta = deltaRumo(rumo, bearingDestino);
 
     gpsSpeed.textContent = velocidade === null ? '— km/h' : `${Math.round(velocidade)} km/h`;
-    gpsRemaining.textContent = `${fmtNum(restante, restante < 10 ? 1 : 0)} km`;
-    gpsTraveled.textContent = `${fmtNum(gpsPercorrido, 1)} km`;
-    gpsEta.textContent = fmtDuracao(restante / velocidadeBase);
-    gpsProgressFill.style.width = `${progresso}%`;
-    gpsProgressFill.setAttribute('aria-valuenow', String(Math.round(progresso)));
-    gpsHeading.textContent = rumoReal !== null ? `Rumo: ${pontoCardeal(rumoReal)}` : 'Rumo indisponível';
-    gpsArrow.hidden = rumoReal === null;
-    gpsArrow.style.transform = rumoReal !== null ? `rotate(${delta}deg)` : 'rotate(0deg)';
+    let foraDaRota = false;
 
-    if (rumoReal !== null) {
-      const absoluto = Math.abs(delta);
-      gpsInstruction.textContent =
-        absoluto <= 12
-          ? 'Siga em frente, o destino está à sua frente.'
-          : absoluto > 160
-            ? 'Você está de costas para o destino: procure um retorno.'
-            : delta > 0
-              ? 'Vire à direita para apontar ao destino.'
-              : 'Vire à esquerda para apontar ao destino.';
+    if (gpsRota.geometry.length) {
+      const proj = projetarNaRota(latitude, longitude);
+      gpsRota.percorrida = proj.percorrida;
+      gpsRota.restante = proj.restante;
+      const totalRota = gpsRota.total || proj.percorrida + proj.restante;
+      const progressoRota = totalRota > 0 ? Math.min(100, (proj.percorrida / totalRota) * 100) : 0;
+      const velocidadeRota =
+        velocidadeBase || (gpsRota.duracao > 0 ? (gpsRota.total / gpsRota.duracao) * 3.6 : 60);
+
+      let indice = gpsRota.cum.findIndex((inicio) => inicio > proj.percorrida);
+      if (indice < 0) indice = gpsRota.steps.length ? gpsRota.steps.length - 1 : -1;
+      const passo = indice >= 0 ? gpsRota.steps[indice] : null;
+      const dManobra = passo ? Math.max(0, gpsRota.cum[indice] - proj.percorrida) : 0;
+
+      gpsRemaining.textContent = `${fmtNum(proj.restante / 1000, proj.restante < 10000 ? 1 : 0)} km`;
+      gpsTraveled.textContent = `${fmtNum(proj.percorrida / 1000, 1)} km`;
+      gpsEta.textContent = fmtDuracao(proj.restante / 1000 / velocidadeRota);
+      gpsProgressFill.style.width = `${progressoRota}%`;
+      gpsProgressFill.setAttribute('aria-valuenow', String(Math.round(progressoRota)));
+
+      if (passo) {
+        let acao = 'siga em frente';
+        if (passo.type === 'arrive') acao = 'você chegou ao destino';
+        else if (passo.modifier === 'left' || passo.modifier === 'sharp left') acao = 'vire à esquerda';
+        else if (passo.modifier === 'right' || passo.modifier === 'sharp right') acao = 'vire à direita';
+        else if (passo.modifier === 'slight left') acao = 'mantenha à esquerda';
+        else if (passo.modifier === 'slight right') acao = 'mantenha à direita';
+        else if (passo.modifier === 'uturn') acao = 'faça o retorno';
+        const via = passo.name ? ` na ${passo.name}` : '';
+        gpsInstruction.textContent =
+          passo.type === 'arrive' ? 'Você chegou ao destino.' : `Em ${Math.round(dManobra)} m, ${acao}${via}.`;
+        gpsArrow.textContent =
+          passo.type === 'arrive'
+            ? '●'
+            : passo.modifier === 'left' || passo.modifier === 'sharp left'
+              ? '←'
+              : passo.modifier === 'right' || passo.modifier === 'sharp right'
+                ? '→'
+                : passo.modifier === 'slight left'
+                  ? '↖'
+                  : passo.modifier === 'slight right'
+                    ? '↗'
+                    : passo.modifier === 'uturn'
+                      ? '↙'
+                      : '↑';
+        gpsArrow.hidden = false;
+        gpsArrow.style.transform = 'rotate(0deg)';
+      }
+
+      foraDaRota = proj.distanciaRota > 80;
+      if (foraDaRota) {
+        gpsRota.fora++;
+        setGpsStatus('Fora da rota: procure a linha laranja.');
+        if (gpsRota.fora >= 3) {
+          gpsRota.fora = 0;
+          carregarRotaGps([latitude, longitude]);
+        }
+      } else {
+        gpsRota.fora = 0;
+      }
+    } else {
+      gpsRemaining.textContent = `${fmtNum(restante, restante < 10 ? 1 : 0)} km`;
+      gpsTraveled.textContent = `${fmtNum(gpsPercorrido, 1)} km`;
+      gpsEta.textContent = fmtDuracao(restante / velocidadeBase);
+      gpsProgressFill.style.width = `${progresso}%`;
+      gpsProgressFill.setAttribute('aria-valuenow', String(Math.round(progresso)));
+      gpsArrow.hidden = rumoReal === null;
+      gpsArrow.style.transform = rumoReal !== null ? `rotate(${delta}deg)` : 'rotate(0deg)';
+
+      if (rumoReal !== null) {
+        const absoluto = Math.abs(delta);
+        gpsInstruction.textContent =
+          absoluto <= 12
+            ? 'Siga em frente, o destino está à sua frente.'
+            : absoluto > 160
+              ? 'Você está de costas para o destino: procure um retorno.'
+              : delta > 0
+                ? 'Vire à direita para apontar ao destino.'
+                : 'Vire à esquerda para apontar ao destino.';
+      }
     }
 
     atualizarLinkMapa({ lat: latitude, lng: longitude }, destino);
-    setGpsStatus(`Sinal ativo · precisão de ±${Math.round(accuracy)} m · destino: ${destino.curto}.`);
+    if (!foraDaRota) setGpsStatus(`Sinal ativo · precisão de ±${Math.round(accuracy)} m · destino: ${destino.curto}.`);
   }
 
   function handleGpsError(err) {

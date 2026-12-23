@@ -1,0 +1,649 @@
+/* ==========================================================================
+   COMBUSTÍVEL+ — Design System v1.0
+   --------------------------------------------------------------------------
+   Carregar DEPOIS de css/estilos.css (usa ordem + especificidade, sem
+   !important exceto no bloco de reduced-motion, que é a exceção canônica).
+
+   Identidade visual: asfalto molhado, óleo/âmbar, bomba e medição.
+   Uma única ousadia: o "medidor de equilíbrio" da recomendação (.hero/.gauge).
+   Tabelas e formulários permanecem disciplinados.
+   ========================================================================== */
+
+@font-face{
+  font-family:"Inter";
+  src:url("fonts/inter-latin-var.woff2") format("woff2");
+  font-weight:100 900;
+  font-style:normal;
+  font-display:swap;
+}
+
+/* --------------------------------------------------------------------------
+   1. TOKENS
+   --------------------------------------------------------------------------
+   Paleta — 6 cores nomeadas (tema escuro, padrão):
+     --asphalt   #0E1013  fundo profundo (asfalto)
+     --steel     #1B1F26  superfície de card (aço)
+     --ink       #ECEFEA  texto primário
+     --amber     #FF9E2C  assinatura da marca (óleo/âmbar)
+     --etanol    #3ACB8C  verde  → ETANOL
+     --gasolina  #5AA9FF  azul-petróleo → GASOLINA
+   Semânticas: --success / --warning / --error / --info (+ variantes -wash).
+   Tipografia: Inter variável + fallback do sistema; escala 12→clamp(36,50).
+   Espaçamento: base 4px, passos 4/8/12/16/20/24/32/40/48.
+   Raios: 8 / 12 / 16 / pill.  Elevações: e1/e2/e3 (sem sombra cinza plana).
+   Movimento (Corporate): 90ms hover, 220ms base, 360ms entrada,
+                          cubic-bezier(0.2, 0, 0, 1).
+   -------------------------------------------------------------------------- */
+:root{
+  /* Cores nomeadas — escuro */
+  --asphalt:#0E1013;
+  --asphalt-2:#15181D;
+  --steel:#1B1F26;
+  --steel-2:#252A33;
+  --ink:#ECEFEA;
+  --amber:#FF9E2C;
+  --amber-hover:#FFB45C;
+  --amber-wash:rgba(255,158,44,.14);
+  --amber-glow:rgba(255,158,44,.28);
+  --etanol:#3ACB8C;
+  --etanol-wash:rgba(58,203,140,.13);
+  --gasolina:#5AA9FF;
+  --gasolina-wash:rgba(90,169,255,.13);
+  --success:#3ACB8C;
+  --success-wash:rgba(58,203,140,.12);
+  --warning:#FFB020;
+  --warning-wash:rgba(255,176,32,.13);
+  --error:#FF6B5E;
+  --error-wash:rgba(255,107,94,.13);
+  --info:#5AA9FF;
+  --info-wash:rgba(90,169,255,.13);
+  --hover-surface:rgba(236,239,234,.035);
+  --skeleton-sheen:rgba(255,255,255,.10);
+  --line-strong:rgba(236,239,234,.22);
+
+  /* Aliases compatíveis com estilos.css */
+  --pri:var(--asphalt);
+  --pri2:var(--asphalt-2);
+  --pri3:var(--steel-2);
+  --card:var(--steel);
+  --sec:var(--ink);
+  --mut:rgba(236,239,234,.60);
+  --line:rgba(236,239,234,.11);
+  --imp:var(--amber);
+
+  /* Tipografia */
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  --fs-xs:12px; --fs-sm:13px; --fs-base:15px; --fs-lg:18px;
+  --fs-xl:24px; --fs-2xl:34px; --fs-display:clamp(36px,4.4vw,50px);
+  --lh:1.55; --lh-tight:1.08;
+
+  /* Espaçamento 4/8px */
+  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:20px;
+  --s-6:24px; --s-8:32px; --s-10:40px; --s-12:48px;
+  --gap:var(--s-4); --gap-sm:var(--s-3); --pad:var(--s-5);
+  --pad-lg:var(--s-6); --header-gap:var(--s-6);
+
+  /* Raios */
+  --r-sm:8px; --r-md:12px; --r-lg:16px; --r-pill:999px;
+
+  /* Elevações — discretas, com brilho/ cor, nunca rgba(0,0,0,.1) genérico */
+  --e-1:inset 0 1px 0 rgba(255,255,255,.045);
+  --e-2:0 10px 30px rgba(0,0,0,.30);
+  --e-3:0 24px 60px rgba(0,0,0,.45);
+
+  /* Movimento */
+  --t-hover:90ms; --t-base:220ms; --t-enter:360ms;
+  --ease:cubic-bezier(0.2,0,0,1);
+}
+
+/* --------------------------------------------------------------------------
+   2. TEMA CLARO — [data-theme="light"] e prefers-color-scheme
+   Os aliases acima apontam para as cores nomeadas, então só a paleta muda.
+   -------------------------------------------------------------------------- */
+:root[data-theme="light"]{
+  --asphalt:#F3F5F2;
+  --asphalt-2:#FFFFFF;
+  --steel:#FFFFFF;
+  --steel-2:#EEF1ED;
+  --ink:#12161A;
+  --amber:#A85A00;
+  --amber-hover:#8C4A00;
+  --amber-wash:rgba(168,90,0,.10);
+  --amber-glow:rgba(168,90,0,.18);
+  --etanol:#127A50;
+  --etanol-wash:rgba(18,122,80,.10);
+  --gasolina:#1F5FA8;
+  --gasolina-wash:rgba(31,95,168,.10);
+  --success:#127A50;
+  --success-wash:rgba(18,122,80,.10);
+  --warning:#9A6200;
+  --warning-wash:rgba(154,98,0,.10);
+  --error:#C0392B;
+  --error-wash:rgba(192,57,43,.10);
+  --info:#1F5FA8;
+  --info-wash:rgba(31,95,168,.10);
+  --hover-surface:rgba(18,22,26,.035);
+  --skeleton-sheen:rgba(255,255,255,.75);
+  --line-strong:rgba(18,22,26,.22);
+  --mut:rgba(18,22,26,.62);
+  --line:rgba(18,22,26,.12);
+  --e-1:inset 0 1px 0 #FFFFFF;
+  --e-2:0 10px 30px rgba(18,22,26,.12);
+  --e-3:0 24px 60px rgba(18,22,26,.18);
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --asphalt:#F3F5F2;
+    --asphalt-2:#FFFFFF;
+    --steel:#FFFFFF;
+    --steel-2:#EEF1ED;
+    --ink:#12161A;
+    --amber:#A85A00;
+    --amber-hover:#8C4A00;
+    --amber-wash:rgba(168,90,0,.10);
+    --amber-glow:rgba(168,90,0,.18);
+    --etanol:#127A50;
+    --etanol-wash:rgba(18,122,80,.10);
+    --gasolina:#1F5FA8;
+    --gasolina-wash:rgba(31,95,168,.10);
+    --success:#127A50;
+    --success-wash:rgba(18,122,80,.10);
+    --warning:#9A6200;
+    --warning-wash:rgba(154,98,0,.10);
+    --error:#C0392B;
+    --error-wash:rgba(192,57,43,.10);
+    --info:#1F5FA8;
+    --info-wash:rgba(31,95,168,.10);
+    --hover-surface:rgba(18,22,26,.035);
+    --skeleton-sheen:rgba(255,255,255,.75);
+    --line-strong:rgba(18,22,26,.22);
+    --mut:rgba(18,22,26,.62);
+    --line:rgba(18,22,26,.12);
+    --e-1:inset 0 1px 0 #FFFFFF;
+    --e-2:0 10px 30px rgba(18,22,26,.12);
+    --e-3:0 24px 60px rgba(18,22,26,.18);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. BASE / TIPOGRAFIA — sentence case, linhas curtas, números tabulares
+   -------------------------------------------------------------------------- */
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--font);
+  font-size:var(--fs-base);
+  line-height:var(--lh);
+  color:var(--sec);
+  background:var(--pri);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+h1,h2,h3{font-weight:750;letter-spacing:-.02em;line-height:var(--lh-tight)}
+h1{font-size:var(--fs-2xl)}
+h1 em{font-style:normal;color:var(--imp)}
+a{transition:color var(--t-hover) var(--ease)}
+.sub,.hero p,.card p{max-width:68ch}
+
+/* Rótulos em sentence case (nada de ALL-CAPS com tracking decorativo) */
+.crumb,.breadcrumb,.resumo .rot,label.lab,.hero small,.dl dt,
+.veh .consumo span,th,.logo small,.brand small{text-transform:none;letter-spacing:.01em}
+
+/* Foco visível consistente */
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,
+textarea:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--imp);
+  outline-offset:3px;
+}
+.focus-ring{outline:2px solid var(--imp);outline-offset:3px;border-radius:var(--r-sm)}
+
+/* --------------------------------------------------------------------------
+   4. LAYOUT — sidebar, brand, nav, topbar, breadcrumb, conta
+   -------------------------------------------------------------------------- */
+aside,.sidebar{
+  background:linear-gradient(180deg,var(--asphalt-2),var(--asphalt));
+  border-right:1px solid var(--line);
+  box-shadow:inset -1px 0 0 rgba(255,255,255,.02);
+}
+.brand,.logo{color:var(--ink);letter-spacing:-.03em;font-weight:800}
+.brand b,.logo b{color:var(--amber)}
+.brand small,.logo small{color:var(--mut);font-weight:600;text-transform:none}
+
+nav a{
+  min-height:44px;
+  border-radius:var(--r-sm);
+  transition:background-color var(--t-hover) var(--ease),
+             color var(--t-hover) var(--ease),
+             transform var(--t-hover) var(--ease);
+}
+nav a:hover{background:var(--hover-surface);color:var(--ink)}
+nav a:active{transform:scale(.98)}
+nav a.ativo{
+  background:var(--amber-wash);
+  color:var(--ink);
+  box-shadow:inset 3px 0 0 var(--amber);
+}
+nav a.ativo svg{color:var(--amber)}
+
+.topbar,.top{gap:var(--s-4)}
+.breadcrumb,.crumb{
+  font-size:var(--fs-xs);
+  font-weight:700;
+  color:var(--amber);
+  text-transform:none;
+  letter-spacing:.01em;
+}
+.user,.acct-menu,.storage{background:var(--steel-2);border-color:var(--line)}
+.user{min-height:44px}
+.user .chev{transition:transform var(--t-base) var(--ease)}
+.acct-menu{box-shadow:var(--e-3);border-radius:var(--r-md)}
+.acct-menu button{min-height:44px;border-radius:var(--r-sm)}
+
+/* --------------------------------------------------------------------------
+   5. COMPONENTES DISCIPLINADOS — cards, botões, inputs, segmented, tabelas
+   -------------------------------------------------------------------------- */
+.card,.price{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:var(--r-md);
+  box-shadow:var(--e-1);
+}
+.card h2{color:var(--ink);font-size:var(--fs-lg)}
+.card p{color:var(--mut)}
+
+.btn{
+  min-height:44px;
+  padding:12px 18px;
+  border-radius:var(--r-sm);
+  border:1px solid var(--line);
+  background:var(--steel-2);
+  color:var(--ink);
+  font-weight:700;
+  transition:background-color var(--t-hover) var(--ease),
+             border-color var(--t-hover) var(--ease),
+             color var(--t-hover) var(--ease),
+             box-shadow var(--t-base) var(--ease),
+             transform var(--t-hover) var(--ease);
+}
+.btn:hover{
+  border-color:var(--line-strong);
+  background:var(--hover-surface);
+  transform:translateY(-1px);
+}
+.btn:active{transform:scale(.96)}
+.btn:disabled:hover{transform:none;background:var(--steel-2)}
+.btn.imp,.btn--primary{
+  background:var(--imp);
+  border-color:var(--imp);
+  color:var(--pri);
+  box-shadow:0 6px 18px var(--amber-glow);
+}
+.btn.imp:hover,.btn--primary:hover{
+  background:var(--amber-hover);
+  border-color:var(--amber-hover);
+  box-shadow:0 10px 24px var(--amber-glow);
+}
+.btn.ghost,.btn--ghost{background:transparent;border-color:transparent}
+.btn--secondary{background:var(--steel-2);color:var(--ink)}
+
+.inp,select.inp,input.inp,textarea.inp{
+  min-height:44px;
+  background:var(--steel-2);
+  border:1px solid var(--line);
+  border-radius:var(--r-sm);
+  color:var(--ink);
+  padding:12px 14px;
+  transition:border-color var(--t-hover) var(--ease),
+             box-shadow var(--t-hover) var(--ease);
+}
+.inp::placeholder{color:var(--mut)}
+.inp:hover{border-color:var(--line-strong)}
+.inp:focus,.inp:focus-visible{
+  outline:none;
+  border-color:var(--imp);
+  box-shadow:0 0 0 3px var(--amber-wash);
+}
+label.lab{color:var(--mut);font-weight:700}
+
+.seg label,.seg span{
+  min-height:44px;
+  display:grid;
+  place-items:center;
+  background:var(--steel-2);
+  border:1px solid var(--line);
+  border-radius:var(--r-sm);
+  color:var(--mut);
+  transition:background-color var(--t-hover) var(--ease),
+             border-color var(--t-hover) var(--ease),
+             color var(--t-hover) var(--ease);
+}
+.seg label:hover{color:var(--ink);background:var(--hover-surface)}
+.seg label:has(input:checked){
+  background:var(--amber-wash);
+  border-color:var(--imp);
+  color:var(--ink);
+  box-shadow:inset 0 0 0 1px var(--imp);
+}
+.seg label:has(input:focus-visible){outline:2px solid var(--imp);outline-offset:2px}
+
+.chip{min-height:44px;border-radius:var(--r-sm);border-color:var(--line);color:var(--mut)}
+.chip:hover{color:var(--ink);border-color:var(--line-strong)}
+.chip.on{background:var(--imp);color:var(--pri);border-color:var(--imp)}
+.chip:active{transform:scale(.96)}
+input[type=range]{accent-color:var(--imp)}
+.val{color:var(--imp);font-weight:800;font-variant-numeric:tabular-nums}
+
+.note{border-color:var(--amber-wash);background:var(--amber-wash);color:var(--ink)}
+.dica{background:linear-gradient(120deg,var(--amber-wash),var(--card) 58%)}
+.resumo{border-left-color:var(--imp)}
+.resumo b{color:var(--ink)}
+.tag{background:var(--amber-wash);color:var(--imp);border-radius:var(--r-sm)}
+.tag.neutral{background:var(--steel-2);color:var(--mut)}
+.erro{background:var(--error-wash);border-color:var(--error);color:var(--error)}
+.btn.perigo{color:var(--error);border-color:var(--error)}
+.zona-perigo{border-color:var(--error)}
+.zona-perigo h2{color:var(--error)}
+
+table{font-variant-numeric:tabular-nums}
+th,td{padding:14px 12px}
+th{color:var(--mut);font-weight:700;font-size:var(--fs-xs)}
+td{color:var(--ink);border-bottom-color:var(--line)}
+tbody tr:hover td{background:var(--hover-surface)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+
+/* Fundos que estavam fixos em #141519 agora acompanham o tema */
+.track,.rail,.dl div,.veh .consumo div,.sugestoes{background:var(--steel-2)}
+
+/* --------------------------------------------------------------------------
+   6. MOMENTO DE OUSADIA — medidor de equilíbrio / recomendação
+   Único lugar com brilho, gradiente duplo e tipografia grande.
+   -------------------------------------------------------------------------- */
+.hero{
+  position:relative;
+  overflow:hidden;
+  border:1px solid var(--line-strong);
+  border-radius:var(--r-lg);
+  box-shadow:var(--e-1);
+  background:
+    radial-gradient(520px 240px at 88% -10%,var(--amber-glow),transparent 62%),
+    var(--card);
+}
+.hero::before{
+  content:"";
+  position:absolute;
+  inset:0 0 auto 0;
+  height:3px;
+  background:linear-gradient(90deg,var(--etanol),var(--amber) 62%,var(--gasolina));
+}
+.hero small{color:var(--mut);font-weight:700}
+.hero h2{
+  font-size:var(--fs-display);
+  color:var(--ink);
+  letter-spacing:-.045em;
+  text-shadow:0 0 28px var(--amber-glow);
+}
+.hero h2 em{font-style:normal;color:var(--imp)}
+.hero p{color:var(--mut)}
+.eco b{
+  font-size:clamp(34px,4vw,46px);
+  color:var(--imp);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.04em;
+  text-shadow:0 0 22px var(--amber-glow);
+}
+.eco span{color:var(--mut)}
+
+/* Balança: verde (etanol) → âmbar (equilíbrio) → azul (gasolina) */
+.gauge{margin-top:var(--s-6)}
+.rail{
+  height:14px;
+  border-radius:var(--r-pill);
+  background:linear-gradient(90deg,var(--etanol-wash),var(--amber-wash) 62%,var(--gasolina-wash));
+  border:1px solid var(--line);
+}
+.zone{background:linear-gradient(90deg,var(--etanol),var(--amber));opacity:.55}
+.limit{background:var(--ink);width:2px}
+.dot{
+  width:22px;height:22px;
+  background:var(--imp);
+  border:3px solid var(--card);
+  box-shadow:0 0 0 2px var(--imp),0 0 20px 6px var(--amber-glow);
+  transition:transform var(--t-base) var(--ease),box-shadow var(--t-base) var(--ease);
+}
+.dot:hover{transform:translate(-50%,-50%) scale(1.12)}
+.scale{color:var(--mut)}
+.scale span:first-child{color:var(--etanol);font-weight:700}
+.scale span:last-child{color:var(--gasolina);font-weight:700}
+
+.bar-row b{color:var(--ink);font-variant-numeric:tabular-nums}
+.fill{background:var(--gasolina)}
+.fill.hot{background:var(--imp)}
+.fill.etanol{background:var(--etanol)}
+.price.hot{
+  border-color:var(--imp);
+  background:linear-gradient(145deg,var(--amber-wash),var(--card));
+}
+.price b{color:var(--ink);font-variant-numeric:tabular-nums}
+.price.hot b{color:var(--imp)}
+.priceline b{color:var(--ink);font-variant-numeric:tabular-nums}
+.dl dd,.veh .consumo b,.perfil-stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* --------------------------------------------------------------------------
+   7. COMPONENTES NOVOS
+   -------------------------------------------------------------------------- */
+
+/* Stat */
+.stat{display:flex;flex-direction:column;gap:var(--s-1)}
+.stat__value{
+  font-size:var(--fs-xl);
+  font-weight:800;
+  letter-spacing:-.03em;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+.stat__label{font-size:var(--fs-xs);color:var(--mut);font-weight:600}
+
+/* Status badge — cor + texto + ponto (nunca só cor) */
+.status-badge{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 10px;
+  border-radius:var(--r-pill);
+  border:1px solid var(--line);
+  background:var(--steel-2);
+  color:var(--ink);
+  font-size:var(--fs-xs);
+  font-weight:700;
+  line-height:1.4;
+}
+.status-badge::before{
+  content:"";width:7px;height:7px;border-radius:50%;
+  background:currentColor;flex:0 0 7px;
+}
+.status-badge--success{color:var(--success);background:var(--success-wash);border-color:var(--success-wash)}
+.status-badge--warning{color:var(--warning);background:var(--warning-wash);border-color:var(--warning-wash)}
+.status-badge--error{color:var(--error);background:var(--error-wash);border-color:var(--error-wash)}
+.status-badge--info{color:var(--info);background:var(--info-wash);border-color:var(--info-wash)}
+.status-badge--etanol{color:var(--etanol);background:var(--etanol-wash);border-color:var(--etanol-wash)}
+.status-badge--gasolina{color:var(--gasolina);background:var(--gasolina-wash);border-color:var(--gasolina-wash)}
+
+/* Empty state */
+.empty-state,.vazio{
+  display:grid;justify-items:center;gap:var(--s-2);
+  text-align:center;padding:var(--s-10) var(--s-5);color:var(--mut);
+}
+.empty-state::before{
+  content:"";width:48px;height:48px;border-radius:50%;
+  background:var(--steel-2);border:1px solid var(--line);
+  box-shadow:var(--e-1);
+}
+.empty-state h3,.vazio h3{color:var(--ink);margin:0}
+
+/* Skeleton — varredura 1700ms */
+.skeleton{
+  position:relative;overflow:hidden;
+  background:var(--steel-2);border-radius:var(--r-sm);
+}
+.skeleton::after{
+  content:"";position:absolute;inset:0;
+  transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,var(--skeleton-sheen),transparent);
+  animation:skeleton-sweep 1700ms var(--ease) infinite;
+}
+@keyframes skeleton-sweep{to{transform:translateX(100%)}}
+.is-loading{position:relative;pointer-events:none;opacity:.55}
+
+/* Chart (SVG inline gerado por JS) */
+.chart{position:relative;width:100%}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart-axis text{fill:var(--mut);font-family:var(--font);font-size:11px}
+.chart-axis line,.chart .grid-line{stroke:var(--line);stroke-width:1}
+.chart-legend{
+  display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-5);
+  margin-top:var(--s-3);font-size:var(--fs-xs);color:var(--mut);
+}
+.chart-legend__item{display:inline-flex;align-items:center;gap:7px}
+.chart-legend__item::before{content:"";width:10px;height:10px;border-radius:3px;background:currentColor}
+.chart-legend__item--etanol{color:var(--etanol)}
+.chart-legend__item--gasolina{color:var(--gasolina)}
+.chart-tooltip{
+  position:absolute;z-index:5;pointer-events:none;
+  background:var(--steel);border:1px solid var(--line);
+  border-radius:var(--r-sm);padding:8px 10px;box-shadow:var(--e-2);
+  font-size:var(--fs-xs);color:var(--ink);
+  opacity:0;transform:translateY(4px);
+  transition:opacity var(--t-hover) var(--ease),transform var(--t-hover) var(--ease);
+}
+.chart-tooltip.is-visible{opacity:1;transform:none}
+
+/* Toast */
+.toast-stack{
+  position:fixed;right:var(--s-6);bottom:var(--s-6);z-index:100;
+  display:grid;gap:var(--s-2);width:min(360px,calc(100% - 48px));
+}
+.toast{
+  position:fixed;right:var(--s-6);bottom:var(--s-6);z-index:100;
+  width:min(360px,calc(100% - 48px));
+  display:flex;align-items:flex-start;gap:10px;
+  background:var(--steel);border:1px solid var(--line);
+  border-left:3px solid var(--info);border-radius:var(--r-md);
+  padding:14px 16px;box-shadow:var(--e-3);
+  color:var(--ink);font-size:var(--fs-sm);line-height:1.45;
+  opacity:0;transform:translateY(10px);
+  transition:opacity var(--t-base) var(--ease),transform var(--t-base) var(--ease);
+}
+.toast-stack .toast{position:static;width:100%}
+.toast.is-in,.toast.is-visible,.toast.show{opacity:1;transform:none}
+.toast::before{
+  content:"";flex:0 0 9px;width:9px;height:9px;border-radius:50%;
+  background:currentColor;margin-top:5px;
+}
+.toast--success{border-left-color:var(--success);color:var(--success)}
+.toast--error{border-left-color:var(--error);color:var(--error)}
+.toast--info{border-left-color:var(--info);color:var(--info)}
+.toast__body{color:var(--ink)}
+.toast__title{display:block;font-weight:800;margin-bottom:2px}
+
+/* Modal / bloqueio — entrada scale(.98), backdrop */
+.modal{
+  position:fixed;inset:0;z-index:80;
+  display:none;place-items:center;padding:var(--s-6);
+  background:rgba(6,8,10,.66);backdrop-filter:blur(6px);
+  opacity:0;transition:opacity var(--t-enter) var(--ease);
+}
+.modal.is-open,.modal.on{display:grid;opacity:1}
+.modal__dialog{
+  width:min(100%,480px);
+  background:var(--steel);border:1px solid var(--line);
+  border-radius:var(--r-lg);box-shadow:var(--e-3);
+  padding:var(--pad-lg);
+  transform:scale(.98);transition:transform var(--t-enter) var(--ease);
+}
+.modal.is-open .modal__dialog,.modal.on .modal__dialog{transform:scale(1)}
+.bloqueio{
+  background:rgba(6,8,10,.72);backdrop-filter:blur(6px);
+  opacity:0;transition:opacity var(--t-enter) var(--ease);
+}
+.bloqueio.on{opacity:1}
+.bloqueio-card{
+  background:var(--steel);border:1px solid var(--line);
+  border-radius:var(--r-lg);box-shadow:var(--e-3);padding:var(--pad-lg);
+  transform:scale(.98);transition:transform var(--t-enter) var(--ease);
+}
+.bloqueio.on .bloqueio-card{transform:scale(1)}
+
+/* --------------------------------------------------------------------------
+   8. LEAFLET — tema escuro sem quebrar marcadores
+   O filtro atinge SÓ o pane de tiles; marcadores/popups ficam intactos.
+   -------------------------------------------------------------------------- */
+#viagem-mapa{background:var(--steel-2);border-radius:var(--r-md)}
+.leaflet-container{background:var(--steel-2);font-family:var(--font)}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.75)}
+.leaflet-control-zoom a,.leaflet-bar a{
+  background:var(--steel);color:var(--ink);border-color:var(--line);
+  transition:background-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease);
+}
+.leaflet-control-zoom a:hover,.leaflet-bar a:hover{background:var(--steel-2);color:var(--amber)}
+.leaflet-control-attribution{background:rgba(14,16,19,.78);color:var(--mut);font-size:10px}
+.leaflet-control-attribution a{color:var(--amber)}
+.leaflet-popup-content-wrapper,.leaflet-tooltip{
+  background:var(--steel);color:var(--ink);
+  border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:var(--e-2);
+}
+.leaflet-popup-tip{background:var(--steel)}
+.leaflet-popup-close-button{color:var(--mut)}
+.leaflet-marker-icon,.leaflet-marker-shadow{filter:none}
+[data-theme="light"] .leaflet-tile-pane{filter:none}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]) .leaflet-tile-pane{filter:none}
+}
+
+/* --------------------------------------------------------------------------
+   9. RESPONSIVO — ajustes sobre os breakpoints existentes
+   -------------------------------------------------------------------------- */
+@media (min-width:1800px){
+  :root{--fs-2xl:40px}
+}
+@media (max-width:1280px){
+  aside,.sidebar{width:232px;flex-basis:232px}
+}
+@media (max-width:760px){
+  aside,.sidebar{display:none}
+  .bottomnav{
+    background:var(--steel);border-color:var(--line);
+    border-radius:var(--r-md);box-shadow:var(--e-2);
+    padding:8px 6px calc(8px + env(safe-area-inset-bottom));
+  }
+  .bottomnav a{
+    position:relative;min-height:44px;min-width:44px;
+    justify-content:center;color:var(--mut);
+    transition:color var(--t-hover) var(--ease),transform var(--t-hover) var(--ease);
+  }
+  .bottomnav a:active{transform:scale(.96)}
+  .bottomnav a.on{color:var(--ink)}
+  .bottomnav a.on::before{
+    content:"";position:absolute;top:0;width:24px;height:3px;
+    border-radius:3px;background:var(--amber);
+  }
+  .toast,.toast-stack{
+    left:var(--s-4);right:var(--s-4);bottom:96px;
+    width:auto;
+  }
+  .modal{padding:var(--s-4)}
+}
+
+/* --------------------------------------------------------------------------
+   10. REDUCED MOTION — neutraliza movimento SEM remover elementos
+   (único uso de !important: exceção canônica de acessibilidade)
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;
+    scroll-behavior:auto !important;
+  }
+  .btn:hover,.btn:active,.chip:active,nav a:active,nav a:hover,
+  .dot:hover,.bottomnav a:active,.modal__dialog,.bloqueio-card{
+    transform:none !important;
+  }
+  .toast,.chart-tooltip{transform:none !important}
+}
